@@ -2,13 +2,13 @@
 #   ./gradlew :services:<service>:bootJar
 #   docker build -f deploy/docker/service.Dockerfile --build-arg SERVICE=<service> -t payguard/<service> .
 # Layered extraction keeps dependencies in their own (rarely changing) image layer.
-FROM eclipse-temurin:21-jre-alpine AS layers
+FROM eclipse-temurin:25-jre-alpine AS layers
 ARG SERVICE
 WORKDIR /build
 COPY services/${SERVICE}/build/libs/${SERVICE}.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 ARG SERVICE
 LABEL org.opencontainers.image.title="payguard-${SERVICE}" org.opencontainers.image.source="https://github.com/payguard/payguard"
 RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app

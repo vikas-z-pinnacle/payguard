@@ -1,0 +1,30 @@
+# Default deny for all PayGuard pods; each service's NetworkPolicy (services.yaml) allows only its callers.
+# Linkerd adds identity-based authorization on top (mTLS, ADR-0013 §4).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payguard-default-deny-ingress
+  labels:
+    app.kubernetes.io/part-of: payguard
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: payguard
+  policyTypes: [Ingress]
+{{- if .Values.dashboard.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dashboard-web
+  labels:
+    app.kubernetes.io/part-of: payguard
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: dashboard-web }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: {{ .Values.network.vpcCidr | quote }} }
+      ports: [{ port: 8080 }]
+{{- end }}

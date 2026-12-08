@@ -1,0 +1,89 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: payment-service
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    deserialization:
+      fail-on-unknown-properties: true      # the public spec declares additionalProperties: false
+    serialization:
+      write-dates-as-timestamps: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: ${PAYMENTS_DB_URL:jdbc:postgresql://localhost:5432/payments}
+    username: ${PAYMENTS_DB_USER:payment_app}
+    password: ${PAYMENTS_DB_PASSWORD:payment_app}
+    hikari:
+      maximum-pool-size: 20
+  flyway:
+    user: ${PAYMENTS_DB_OWNER:payment_owner}
+    password: ${PAYMENTS_DB_OWNER_PASSWORD:payment_owner}
+    locations: classpath:db/common,classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_CORE_HOST:localhost}
+      port: ${REDIS_CORE_PORT:6379}
+      timeout: 50ms
+      connect-timeout: 200ms
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      isolation-level: read_committed
+      properties:
+        spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
+        specific.avro.reader: true
+        avro.use.logical.type.converters: true
+        schema.registry.url: ${payguard.schema-registry.url}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      properties:
+        enable.idempotence: true
+        schema.registry.url: ${payguard.schema-registry.url}
+        value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
+        avro.use.logical.type.converters: true
+
+payguard:
+  schema-registry:
+    url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
+    auto-register: false
+  internal-auth:
+    public-key-pem: ${GATEWAY_JWT_PUBLIC_KEY_PEM:}
+    protected-paths: /v1/**,/dashboard/v1/**
+  payment:
+    pii-hash-key: ${PII_HASH_KEY:local-dev-pii-key-change-me}
+    vault:
+      public-key-pem: ${VAULT_METADATA_PUBLIC_KEY_PEM:}
+    fraud:
+      base-url: ${FRAUD_SERVICE_URL:http://localhost:8082}
+      timeout: 150ms
+    ledger:
+      base-url: ${LEDGER_SERVICE_URL:http://localhost:8083}
+      timeout: 500ms
+    acquirer:
+      simulated-latency: 20ms
+    merchant:
+      base-url: ${MERCHANT_SERVICE_URL:http://localhost:8084}
+      timeout: 200ms
+    recovery:
+      enabled: true
+      interval: 10s
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true
+  # Readiness also waits for the outbox schema ids (ADR-0029): no pod takes writes it would fail during a registry outage.
+  endpoint.health.group.readiness.include: readinessState,outboxSchemas
+  metrics.distribution.percentiles-histogram.http.server.requests: true

@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "PayoutFailed",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Bank returned the transfer; the reservation is released.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payout", "type": "PayoutDetails"},
+    {"name": "failure_code", "type": "string"}
+  ]
+}

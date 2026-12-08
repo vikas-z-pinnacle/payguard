@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "JournalLine",
+  "namespace": "com.payguard.events.ledger",
+  "fields": [
+    {"name": "account_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "account_type", "type": "string", "doc": "merchant_pending, merchant_available, merchant_reserved, platform_fees_revenue, platform_acquirer_receivable, platform_payouts_in_transit, ..."},
+    {"name": "account_merchant_id", "type": ["null", {"type": "string", "logicalType": "uuid"}], "default": null, "doc": "Null for platform accounts."},
+    {"name": "direction", "type": {"type": "enum", "name": "Direction", "symbols": ["DEBIT", "CREDIT"]}},
+    {"name": "amount", "type": "com.payguard.events.common.Money"}
+  ]
+}

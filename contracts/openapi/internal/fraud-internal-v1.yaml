@@ -1,0 +1,129 @@
+openapi: 3.1.0
+info:
+  title: fraud-service internal API
+  version: 1.0.0
+  summary: Synchronous fraud scoring called by payment-service (ADR-0003, ADR-0017).
+  description: |
+    Budget: p99 < 100 ms. The caller times out at 150 ms and applies the merchant's fallback
+    policy (ADR-0003), so this endpoint must never block on slow dependencies: if Redis features
+    are unavailable it scores with rules that don't need them and sets `degraded: true`.
+
+    Transport: mTLS inside the mesh; identity from the gateway-minted internal JWT is not required
+    here (service-to-service call), the caller's mesh identity is checked by policy.
+    `X-Request-Deadline` (epoch ms) tells the service when the caller stops waiting.
+  license:
+    name: Proprietary
+    url: https://payguard.example/legal/api-terms
+
+servers:
+  - url: http://fraud-service.payguard.svc.cluster.local:8080
+
+security:
+  - meshIdentity: []
+
+paths:
+  /internal/v1/scores:
+    post:
+      operationId: scorePayment
+      summary: Score a payment attempt and update velocity counters
+      description: Not idempotent for counters (each call counts one attempt), so the caller never retries; a timeout triggers the fallback policy instead.
+      parameters:
+        - name: X-Request-Deadline
+          in: header
+          required: false
+          schema: { type: integer, format: int64, description: Epoch milliseconds. }
+        - name: X-PayGuard-Warmup
+          in: header
+          required: false
+          description: >-
+            Startup warm-up of the caller. When true, the full request path and risk engine run, but velocity
+            counters are not read or updated and no FraudDecisionMade event is published. The response is
+            marked degraded. Callers send it only before reporting ready, never for a real payment.
+          schema: { type: boolean, default: false }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScoreRequest' }
+      responses:
+        '200':
+          description: Decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScoreResponse' }
+        '400':
+          description: Invalid request.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: Overloaded (load shedding). The caller applies the fallback policy.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    meshIdentity:
+      type: mutualTLS
+      description: Only payment-service's mesh identity is authorised (Linkerd policy).
+
+  schemas:
+    ScoreRequest:
+      type: object
+      additionalProperties: false
+      required: [payment_id, merchant_id, amount, currency, card, merchant_policy]
+      properties:
+        payment_id: { type: string, format: uuid }
+        merchant_id: { type: string, format: uuid }
+        amount: { type: integer, format: int64, minimum: 1 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        card:
+          type: object
+          required: [fingerprint, bin, brand]
+          properties:
+            fingerprint: { type: string }
+            bin: { type: string, pattern: '^[0-9]{6,8}$' }
+            brand: { type: string }
+            country: { type: [string, 'null'] }
+            funding: { type: [string, 'null'] }
+        customer_email_hash: { type: [string, 'null'], description: Hex HMAC of the normalised email. }
+        customer_phone_hash: { type: [string, 'null'] }
+        ip_hash: { type: [string, 'null'] }
+        ip_country: { type: [string, 'null'] }
+        device_id_hash: { type: [string, 'null'] }
+        device_type: { type: [string, 'null'] }
+        billing_country: { type: [string, 'null'] }
+        merchant_policy:
+          type: object
+          required: [review_score, decline_score]
+          properties:
+            review_score: { type: integer, minimum: 0, maximum: 100 }
+            decline_score: { type: integer, minimum: 0, maximum: 100 }
+    ScoreResponse:
+      type: object
+      required: [decision, score, reasons, degraded, model_version, latency_micros]
+      properties:
+        decision: { type: string, enum: [APPROVE, REVIEW, DECLINE] }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        reasons:
+          type: array
+          items:
+            type: object
+            required: [code, points]
+            properties:
+              code: { type: string, example: velocity_cards_per_ip_10m }
+              points: { type: integer }
+              detail: { type: [string, 'null'] }
+        degraded: { type: boolean, description: True if some features were unavailable. }
+        model_version: { type: [string, 'null'] }
+        latency_micros: { type: integer, format: int64 }
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }

@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      spring: { patterns: ["org.springframework*"] }
+      testing: { patterns: ["org.testcontainers*", "org.junit*", "org.wiremock*", "com.tngtech.archunit*"] }
+    open-pull-requests-limit: 10
+  - package-ecosystem: npm
+    directory: /dashboard-web
+    schedule: { interval: weekly }
+    groups:
+      react: { patterns: ["react", "react-dom", "@types/react*", "react-router*"] }
+      tanstack: { patterns: ["@tanstack/*"] }
+      tooling: { patterns: ["vite", "vitest", "@vitejs/*", "typescript", "eslint*", "typescript-eslint", "@playwright/test"] }
+  - package-ecosystem: docker
+    directory: /deploy/docker
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

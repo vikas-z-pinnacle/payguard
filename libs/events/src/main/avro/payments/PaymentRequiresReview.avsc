@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "PaymentRequiresReview",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Outcome event: authorised (funds held) but capture blocked until an ops analyst decides.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "acquirer_reference", "type": "string"}
+  ]
+}

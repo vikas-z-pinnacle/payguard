@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "JournalEntryPosted",
+  "namespace": "com.payguard.events.ledger",
+  "doc": "A balanced journal entry was appended. Topic ledger.posting.events.v1, key = source_id.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "entry_id", "type": {"type": "string", "logicalType": "uuid"}, "doc": "Deterministic from (source_id, posting_type): replays produce the same id."},
+    {"name": "source_type", "type": "string", "doc": "payment, refund, payout."},
+    {"name": "source_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "posting_type", "type": "string", "doc": "capture, refund, reversal, payout_reserve, payout_release, payout_settle, settlement."},
+    {"name": "lines", "type": {"type": "array", "items": "JournalLine"}},
+    {"name": "posted_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

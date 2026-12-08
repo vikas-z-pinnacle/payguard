@@ -1,0 +1,7 @@
+{
+  "type": "enum",
+  "name": "PayoutStatus",
+  "namespace": "com.payguard.events.common",
+  "symbols": ["UNKNOWN", "PENDING", "IN_TRANSIT", "PAID", "FAILED", "CANCELED"],
+  "default": "UNKNOWN"
+}

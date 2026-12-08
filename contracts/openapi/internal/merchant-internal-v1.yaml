@@ -1,0 +1,168 @@
+openapi: 3.1.0
+info:
+  title: merchant-service internal API
+  version: 1.0.0
+  summary: Credential, membership and bank-account lookups for api-gateway, notification-service and payment-service.
+  description: |
+    These endpoints return **decrypted secrets** and are reachable only by named mesh identities
+    (api-gateway for API-key credentials, notification-service for webhook signing secrets).
+    Callers cache results in memory for at most 5 minutes and drop them on revocation events
+    (`merchants.merchant.state.v1`, `merchants.webhook-endpoint.state.v1`). Every call is
+    audit-logged. Responses carry `Cache-Control: no-store`.
+  license:
+    name: Proprietary
+    url: https://payguard.example/legal/api-terms
+
+servers:
+  - url: http://merchant-service.payguard.svc.cluster.local:8080
+
+security:
+  - meshIdentity: []
+
+paths:
+  /internal/v1/api-keys/{key_id}/credentials:
+    get:
+      operationId: getApiKeyCredentials
+      summary: HMAC secret and authorisation data for one API key (api-gateway only)
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^pk_(live|test)_[0-9A-Za-z]{24}$' }
+      responses:
+        '200':
+          description: Active key.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key_id, merchant_id, mode, scopes, status, secret, merchant_status, rate_limit_per_second]
+                properties:
+                  key_id: { type: string }
+                  merchant_id: { type: string, format: uuid }
+                  mode: { type: string, enum: [live, test] }
+                  scopes: { type: array, items: { type: string } }
+                  status: { type: string, enum: [ACTIVE, REVOKED, EXPIRED] }
+                  secret: { type: string, description: 'The API secret (sk_<base64url>); the HMAC key is its UTF-8 bytes. Never log.' }
+                  expires_at: { type: [string, 'null'], format: date-time }
+                  merchant_status: { type: string, enum: [ACTIVE, SUSPENDED, FROZEN, CLOSED] }
+                  rate_limit_per_second: { type: integer }
+        '404':
+          description: Unknown key (the gateway answers 401 without revealing which part failed).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /internal/v1/webhook-endpoints/{endpoint_id}/signing-secrets:
+    get:
+      operationId: getWebhookSigningSecrets
+      summary: Current (and, during rotation, previous) signing secret (notification-service only)
+      parameters:
+        - name: endpoint_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Secrets to sign deliveries with.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [endpoint_id, secret_version, current]
+                properties:
+                  endpoint_id: { type: string, format: uuid }
+                  secret_version: { type: integer }
+                  current: { type: string, description: Never log. }
+                  previous: { type: [string, 'null'] }
+                  previous_expires_at: { type: [string, 'null'], format: date-time }
+        '404':
+          description: Unknown or deleted endpoint.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /internal/v1/merchants/{merchant_id}/bank-accounts/{bank_account_id}:
+    get:
+      operationId: getBankAccountForPayout
+      summary: Verified bank account details for a payout (payment-service only)
+      parameters:
+        - name: merchant_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: bank_account_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Bank account (masked; full details are sent only to the payout rail adapter).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bank_account_id, merchant_id, currency, last4, status]
+                properties:
+                  bank_account_id: { type: string, format: uuid }
+                  merchant_id: { type: string, format: uuid }
+                  currency: { type: string }
+                  last4: { type: string }
+                  status: { type: string, enum: [PENDING_VERIFICATION, VERIFIED, DISABLED] }
+        '404':
+          description: Not found for this merchant.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /internal/v1/members/{subject}/merchants:
+    get:
+      operationId: getMemberships
+      summary: Merchants a dashboard user belongs to, with their role (api-gateway BFF only)
+      parameters:
+        - name: subject
+          in: path
+          required: true
+          description: OIDC subject (URL-encoded).
+          schema: { type: string, maxLength: 255 }
+      responses:
+        '200':
+          description: Memberships, oldest first (the first one is the default merchant). Closed merchants are omitted.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [merchant_id, display_name, role]
+                  properties:
+                    merchant_id: { type: string, format: uuid }
+                    display_name: { type: string }
+                    role: { type: string, enum: [MERCHANT_ADMIN, MERCHANT_DEVELOPER, MERCHANT_ANALYST] }
+        '400':
+          description: Malformed subject.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    meshIdentity:
+      type: mutualTLS
+      description: Per-endpoint authorisation by caller identity (Linkerd authorization policy).
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }

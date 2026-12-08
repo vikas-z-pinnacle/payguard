@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "Money",
+  "namespace": "com.payguard.events.common",
+  "doc": "An amount in the currency's minor unit (e.g. cents). Never floating point.",
+  "fields": [
+    {"name": "amount_minor", "type": "long"},
+    {"name": "currency", "type": "string", "doc": "ISO 4217 alphabetic code, upper case."}
+  ]
+}

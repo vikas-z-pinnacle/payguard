@@ -1,0 +1,140 @@
+{{- if .Values.prometheusRules.enabled }}
+# SLO alerting (ADR-0019): multi-window, multi-burn-rate on symptoms, plus a short list of known causes.
+# Each alert links a runbook in docs/runbooks.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: payguard-slos
+  labels:
+    app.kubernetes.io/part-of: payguard
+spec:
+  groups:
+    - name: payguard-sli
+      interval: 30s
+      rules:
+        # Payment API availability: non-5xx / all requests to /v1/payments* at the gateway.
+        {{- range $w := list "5m" "30m" "1h" "6h" "3d" }}
+        - record: payguard:payment_api_error_ratio:rate{{ $w }}
+          expr: |
+            sum(rate(http_server_requests_seconds_count{service="api-gateway",uri=~"/v1/.*",method="POST",status=~"5.."}[{{ $w }}]))
+            / clamp_min(sum(rate(http_server_requests_seconds_count{service="api-gateway",uri=~"/v1/.*",method="POST"}[{{ $w }}])), 1e-9)
+        # Analytics query latency: share of dashboard queries slower than 2 s.
+        - record: payguard:analytics_slow_ratio:rate{{ $w }}
+          expr: |
+            1 - (
+              sum(rate(http_server_requests_seconds_bucket{service="analytics-api",uri=~"/dashboard/v1/analytics/(summary|timeseries|breakdown|transactions|fraud-alerts)",le="2.0"}[{{ $w }}]))
+              / clamp_min(sum(rate(http_server_requests_seconds_count{service="analytics-api",uri=~"/dashboard/v1/analytics/(summary|timeseries|breakdown|transactions|fraud-alerts)"}[{{ $w }}])), 1e-9))
+        {{- end }}
+
+    - name: payguard-slo-alerts
+      rules:
+        - alert: PaymentApiErrorBudgetFastBurn
+          expr: payguard:payment_api_error_ratio:rate1h > (14.4 * 0.0005) and payguard:payment_api_error_ratio:rate5m > (14.4 * 0.0005)
+          labels: { severity: page, slo: payment-api-availability }
+          annotations:
+            summary: Payment API is burning its 99.95% availability budget 14x too fast
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/payment-api-errors.md
+        - alert: PaymentApiErrorBudgetSlowBurn
+          expr: payguard:payment_api_error_ratio:rate6h > (6 * 0.0005) and payguard:payment_api_error_ratio:rate30m > (6 * 0.0005)
+          labels: { severity: page, slo: payment-api-availability }
+          annotations:
+            summary: Payment API error budget burning 6x over 6 h
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/payment-api-errors.md
+        - alert: PaymentApiErrorBudgetTicket
+          expr: payguard:payment_api_error_ratio:rate3d > 0.0005
+          labels: { severity: ticket, slo: payment-api-availability }
+          annotations:
+            summary: Payment API error budget burning faster than allowed over 3 days
+        - alert: AnalyticsQueryLatencyBudgetBurn
+          expr: payguard:analytics_slow_ratio:rate1h > (14.4 * 0.05) and payguard:analytics_slow_ratio:rate5m > (14.4 * 0.05)
+          labels: { severity: page, slo: analytics-query-latency }
+          annotations:
+            summary: Too many dashboard queries take more than 2 s
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/analytics-slow-or-stale.md
+        - alert: AnalyticsDataStale
+          expr: max(payguard_ingest_freshness_seconds{topic="payments.payment.events.v1"}) > 10 and sum(rate(payguard_ingest_rows_total[5m])) > 0
+          for: 10m
+          labels: { severity: page, slo: analytics-freshness }
+          annotations:
+            summary: Payments are reaching ClickHouse more than 10 s late
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/analytics-slow-or-stale.md
+
+    - name: payguard-causes
+      rules:
+        - alert: DeadLetterTopicReceivingRecords
+          expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~".*\\.dlt"}[15m])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "Records are being dead-lettered on {{ "{{ $labels.topic }}" }}"
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/dead-letter-topics.md
+        - alert: ConsumerLagGrowing
+          expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 50000 and deriv(sum by (consumergroup, topic) (kafka_consumergroup_lag)[10m:1m]) > 0
+          for: 10m
+          labels: { severity: page }
+          annotations:
+            summary: "{{ "{{ $labels.consumergroup }}" }} is falling behind on {{ "{{ $labels.topic }}" }}"
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/consumer-lag.md
+        - alert: OutboxReplicationSlotLag
+          expr: max by (slot_name) (pg_replication_slots_pg_wal_lsn_diff{slot_name=~"payguard_.*_outbox"}) > 1073741824
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "Debezium slot {{ "{{ $labels.slot_name }}" }} is more than 1 GiB behind (events delayed, WAL growing)"
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/outbox-cdc-stalled.md
+        - alert: RedisCoreMemoryHigh
+          expr: redis_memory_used_bytes{cluster="payguard-core"} / redis_memory_max_bytes{cluster="payguard-core"} > 0.7
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: redis-core above 70% memory (noeviction - writes will fail when full)
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/redis.md
+        - alert: DatabasePoolSaturated
+          expr: max by (service) (hikaricp_connections_pending) > 5
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "{{ "{{ $labels.service }}" }} requests are waiting for database connections"
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/database.md
+        # Measured by the caller: a stopped or slow fraud-service exports nothing about the calls it never answered.
+        - alert: FraudFallbackInUse
+          expr: |
+            sum(rate(payguard_payment_fraud_calls_total{outcome="unavailable"}[5m]))
+              / clamp_min(sum(rate(payguard_payment_fraud_calls_total[5m])), 1e-9) > 0.01
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "{{ "{{ $value | humanizePercentage }}" }} of payments are decided by merchant fallback policies (fraud-service unavailable or over budget)"
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/fraud-degraded.md
+        # Scored, but without velocity features (redis-fraud unreachable or misconfigured): card testing goes unseen.
+        - alert: FraudScoringDegraded
+          expr: |
+            sum(rate(fraud_velocity_degraded_total[10m]))
+              / clamp_min(sum(rate(http_server_requests_seconds_count{service="fraud-service",uri="/internal/v1/scores"}[10m])), 1e-9) > 0.05
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "{{ "{{ $value | humanizePercentage }}" }} of fraud scores lack velocity features (redis-fraud)"
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/fraud-degraded.md
+        - alert: ClickHouseInsertFailures
+          expr: sum(rate(payguard_ingest_insert_failures_total[10m])) > 0
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: analytics-ingestor inserts into ClickHouse are failing; ingestion is paused, not losing data
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/analytics-slow-or-stale.md
+        # Every notification-service pod reports the same database-wide numbers: use max, not sum.
+        - alert: WebhookDispatchBehind
+          expr: max(payguard_webhook_deliveries_due) > 5000
+          for: 10m
+          labels: { severity: page }
+          annotations:
+            summary: "{{ "{{ $value }}" }} webhook deliveries are due and not sent; dispatch is not keeping up"
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/webhook-storm.md
+        - alert: WebhookBacklogGrowing
+          expr: max(payguard_webhook_deliveries_queued) > 100000 and deriv(max(payguard_webhook_deliveries_queued)[30m:1m]) > 0
+          for: 30m
+          labels: { severity: ticket }
+          annotations:
+            summary: Webhook retries are piling up ({{ "{{ $value }}" }} queued); failing merchant endpoints are not recovering
+            runbook_url: https://github.com/payguard/payguard/blob/main/docs/runbooks/webhook-storm.md
+{{- end }}

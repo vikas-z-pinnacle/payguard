@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "FraudSummary",
+  "namespace": "com.payguard.events.payments",
+  "doc": "The fraud outcome as recorded on the payment (the system of record for the decision).",
+  "fields": [
+    {"name": "decision", "type": "com.payguard.events.common.FraudDecision"},
+    {"name": "score", "type": "int", "doc": "0 (safe) to 100 (certain fraud)."},
+    {"name": "reasons", "type": {"type": "array", "items": "string"}, "default": [], "doc": "Reason codes, e.g. velocity_cards_per_ip."},
+    {"name": "degraded", "type": "boolean", "default": false, "doc": "True if scored without some features (e.g. Redis unavailable)."},
+    {"name": "unscored", "type": "boolean", "default": false, "doc": "True if fraud-service was unavailable and the merchant fallback policy decided."},
+    {"name": "model_version", "type": ["null", "string"], "default": null}
+  ]
+}

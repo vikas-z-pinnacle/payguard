@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "PaymentAuthorized",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Outcome event: the acquirer approved. For automatic capture it is followed by PaymentCaptured in the same transaction.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "acquirer_reference", "type": "string"},
+    {"name": "authorized_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

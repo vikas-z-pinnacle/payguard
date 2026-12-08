@@ -1,0 +1,49 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: merchant-service
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    serialization:
+      write-dates-as-timestamps: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: ${MERCHANT_DB_URL:jdbc:postgresql://localhost:5432/merchants}
+    username: ${MERCHANT_DB_USER:merchant_app}
+    password: ${MERCHANT_DB_PASSWORD:merchant_app}
+    hikari:
+      maximum-pool-size: 20
+  flyway:
+    user: ${MERCHANT_DB_OWNER:merchant_owner}
+    password: ${MERCHANT_DB_OWNER_PASSWORD:merchant_owner}
+    locations: classpath:db/common,classpath:db/migration
+
+payguard:
+  schema-registry:
+    url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
+    auto-register: false
+  internal-auth:
+    public-key-pem: ${GATEWAY_JWT_PUBLIC_KEY_PEM:}
+    # /internal/v1/** is protected by the mesh (mTLS + per-caller authorization policy), not by the JWT.
+    protected-paths: /dashboard/v1/**
+  merchant:
+    keyring:
+      provider: ${MERCHANT_KEYRING_PROVIDER:local}
+      kms-key-id: ${MERCHANT_KMS_KEY_ID:}
+      active-kek-id: ${MERCHANT_KEK_ID:local-1}
+      keks:
+        # Mounted from the secrets manager in every real environment (ADR-0013 §6).
+        local-1: ${MERCHANT_KEK_LOCAL_1:}
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true
+  # Readiness also waits for the outbox schema ids (ADR-0029): no pod takes writes it would fail during a registry outage.
+  endpoint.health.group.readiness.include: readinessState,outboxSchemas

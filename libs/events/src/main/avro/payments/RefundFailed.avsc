@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "RefundFailed",
+  "namespace": "com.payguard.events.payments",
+  "doc": "A refund was rejected by the acquirer; the amount is returned to the refundable balance.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "refund_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "refund_amount_minor", "type": "long"},
+    {"name": "failure_code", "type": "string"}
+  ]
+}

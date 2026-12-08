@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs exclusions (ADR-0029). Every entry says why. Anything not listed here fails the build.
+-->
+<FindBugsFilter xmlns="https://github.com/spotbugs/filter/3.0.0"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0 https://raw.githubusercontent.com/spotbugs/spotbugs/4.8.6/spotbugs/etc/findbugsfilter.xsd">
+
+  <!-- Generated Avro classes (libs/events): not our code; regenerated on every build. -->
+  <Match>
+    <Package name="~com\.payguard\.events(\..*)?"/>
+  </Match>
+
+  <!--
+    "May expose internal representation": flags every record component and every injected collaborator that is a
+    reference type. The code base is built from immutable records (List.copyOf / Map.copyOf at construction) and
+    Spring-injected singletons, where sharing the reference is the intent. ~520 findings, none a real leak.
+  -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2,MS_EXPOSE_REP"/>
+  </Match>
+
+  <!-- SQL text blocks use '\n' deliberately: it is part of the SQL, not platform-specific output. -->
+  <Match>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+</FindBugsFilter>

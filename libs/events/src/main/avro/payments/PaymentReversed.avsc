@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "PaymentReversed",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Compensation after LedgerPostingRejected: the payment was refunded at the acquirer.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "reason", "type": "string"},
+    {"name": "reversed_amount_minor", "type": "long"}
+  ]
+}

@@ -1,0 +1,814 @@
+openapi: 3.1.0
+info:
+  title: PayGuard Merchant API
+  version: 1.0.0
+  summary: Create payments, refunds and payouts; receive signed webhooks.
+  description: |
+    ## Authentication
+    Every request is signed with an API key's secret (HMAC-SHA256). The secret is never sent.
+
+    ```
+    Authorization: PG1-HMAC-SHA256 keyId=pk_live_..., ts=1733400000, nonce=6f1c..., sig=<base64>
+    sig = HMAC-SHA256(secret, METHOD \n PATH \n SORTED_QUERY \n ts \n nonce \n hex(SHA-256(body)))
+    ```
+    * `SORTED_QUERY`: the raw query string split on `&`, sorted lexicographically, joined with `&` (empty if none).
+    * The HMAC key is the UTF-8 bytes of your API secret (`sk_...`); `sig` is standard Base64.
+    * `nonce`: 16-64 characters `[A-Za-z0-9-]` (a UUID works), unique per key for 10 minutes.
+
+    Requests older than 300 s or with a reused nonce are rejected (`401`). Every authentication failure
+    returns the same `401 unauthorized`, without saying which check failed.
+
+    ## Idempotency
+    Every `POST` requires an `Idempotency-Key` header (1-255 chars; use a UUID).
+    * Same key + same body within 24 h: the original response is replayed (`Idempotent-Replayed: true`).
+    * Same key while the first request is still running: `409 request_in_progress` with `Retry-After`.
+    * Same key + different body: `422 idempotency_key_reused`.
+    * Keys must be unique per merchant for at least 7 days.
+
+    ## Card data
+    PayGuard never receives card numbers or CVV. Tokenise cards with the vault SDK in your checkout
+    and send the resulting `token` and the vault-signed `token_metadata`. Card attributes (brand,
+    last 4, fingerprint) are taken **only** from the signed metadata.
+
+    ## Errors
+    Errors use RFC 9457 problem details (`application/problem+json`) with a stable `code`.
+
+    ## Pagination
+    Lists are cursor-based and newest first: pass `next_cursor` from one page as `cursor` to get the next.
+
+    ## Versioning
+    The major version is in the path (`/v1`). Within v1 we only add: new optional request fields,
+    new response fields, new enum values (handle unknown values gracefully) and new endpoints.
+    Breaking changes ship as `/v2` with at least 12 months of overlap. Deprecated operations
+    return `Deprecation` and `Sunset` headers.
+
+    ## Rate limits
+    Per API key. Responses carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`;
+    `429` responses carry `Retry-After` (seconds).
+  contact:
+    name: PayGuard API support
+    url: https://docs.payguard.example/support
+  license:
+    name: Proprietary
+    url: https://payguard.example/legal/api-terms
+
+servers:
+  - url: https://api.payguard.example
+    description: Production
+  - url: https://api.sandbox.payguard.example
+    description: Sandbox (test keys only)
+
+security:
+  - hmacSignature: []
+
+tags:
+  - name: Payments
+    description: Create, capture, cancel and read payments.
+  - name: Refunds
+    description: Full and partial refunds of captured payments.
+  - name: Payouts
+    description: Transfers of available balance to a verified bank account.
+  - name: Balance
+    description: Available, pending and reserved funds per currency.
+
+paths:
+  /v1/payments:
+    post:
+      tags: [Payments]
+      operationId: createPayment
+      summary: Create and confirm a payment
+      description: |
+        Scores the payment for fraud and authorises it with the acquirer. A response is `201` for
+        every created payment, including declines: check `status`. `4xx` means no payment was created.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePaymentRequest' }
+      responses:
+        '201':
+          description: Payment created (any outcome; see `status`).
+          headers:
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    get:
+      tags: [Payments]
+      operationId: listPayments
+      summary: List payments (newest first)
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/CreatedGte'
+        - $ref: '#/components/parameters/CreatedLt'
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/PaymentStatus' }
+      responses:
+        '200':
+          description: A page of payments.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /v1/payments/{payment_id}:
+    get:
+      tags: [Payments]
+      operationId: getPayment
+      summary: Retrieve a payment
+      parameters:
+        - $ref: '#/components/parameters/PaymentIdPath'
+      responses:
+        '200':
+          description: The payment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /v1/payments/{payment_id}/capture:
+    post:
+      tags: [Payments]
+      operationId: capturePayment
+      summary: Capture an authorised payment (manual capture)
+      parameters:
+        - $ref: '#/components/parameters/PaymentIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                amount_to_capture:
+                  description: Defaults to the full amount. The uncaptured remainder is released.
+                  $ref: '#/components/schemas/Amount'
+      responses:
+        '200':
+          description: Captured.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /v1/payments/{payment_id}/cancel:
+    post:
+      tags: [Payments]
+      operationId: cancelPayment
+      summary: Cancel (void) an authorised, uncaptured payment
+      parameters:
+        - $ref: '#/components/parameters/PaymentIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  enum: [requested_by_customer, duplicate, fraudulent, abandoned]
+      responses:
+        '200':
+          description: Canceled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /v1/refunds:
+    post:
+      tags: [Refunds]
+      operationId: createRefund
+      summary: Refund a captured payment (fully or partially)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRefundRequest' }
+      responses:
+        '201':
+          description: Refund created. Its final status arrives via the `refund.succeeded` / `refund.failed` webhook.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    get:
+      tags: [Refunds]
+      operationId: listRefunds
+      summary: List refunds (newest first)
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: payment_id
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/PaymentId' }
+      responses:
+        '200':
+          description: A page of refunds.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Refund' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /v1/refunds/{refund_id}:
+    get:
+      tags: [Refunds]
+      operationId: getRefund
+      summary: Retrieve a refund
+      parameters:
+        - name: refund_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/RefundId' }
+      responses:
+        '200':
+          description: The refund.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/payouts:
+    post:
+      tags: [Payouts]
+      operationId: createPayout
+      summary: Pay out available balance to a verified bank account
+      description: Funds are reserved immediately. If the available balance is insufficient, `422 insufficient_balance` is returned and no payout is created.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePayoutRequest' }
+      responses:
+        '201':
+          description: Payout created with status `pending`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payout' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    get:
+      tags: [Payouts]
+      operationId: listPayouts
+      summary: List payouts (newest first)
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of payouts.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Payout' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/payouts/{payout_id}:
+    get:
+      tags: [Payouts]
+      operationId: getPayout
+      summary: Retrieve a payout
+      parameters:
+        - $ref: '#/components/parameters/PayoutIdPath'
+      responses:
+        '200':
+          description: The payout.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payout' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/payouts/{payout_id}/cancel:
+    post:
+      tags: [Payouts]
+      operationId: cancelPayout
+      summary: Cancel a pending payout (before it is sent to the bank)
+      parameters:
+        - $ref: '#/components/parameters/PayoutIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Canceled; the reserved funds are available again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payout' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/balance:
+    get:
+      tags: [Balance]
+      operationId: getBalance
+      summary: Current balance per currency
+      description: Display balance; may lag postings by a few seconds. Payout creation always checks the exact balance.
+      responses:
+        '200':
+          description: Balances.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Balance' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+webhooks:
+  event:
+    post:
+      operationId: receiveEvent
+      summary: PayGuard sends an event to your endpoint
+      description: |
+        Delivered at least once, possibly out of order across different payments; deduplicate on `id`.
+        Verify `PayGuard-Signature` before trusting the body:
+        `t=<unix seconds>,v1=<hex HMAC-SHA256(endpoint_secret, t + "." + raw_body)>`.
+        During secret rotation two `v1=` values are sent; accept if either matches. Reject events with
+        `t` older than 300 s. Respond `2xx` within 5 s; anything else is retried with exponential
+        back-off for up to 72 hours, after which the endpoint may be disabled.
+      parameters:
+        - name: PayGuard-Signature
+          in: header
+          required: true
+          schema: { type: string, example: 't=1733400000,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Event' }
+      responses:
+        '200':
+          description: Acknowledged. Any 2xx is accepted.
+      security: []
+
+components:
+  securitySchemes:
+    hmacSignature:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: '`PG1-HMAC-SHA256 keyId=..., ts=..., nonce=..., sig=...` (see API description).'
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 255 }
+      example: 9f1d3c2a-7b6e-4c1a-9a56-0e2f6b3d4c10
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque value from a previous page's `next_cursor`.
+      schema: { type: string, maxLength: 200 }
+    CreatedGte:
+      name: created_gte
+      in: query
+      required: false
+      schema: { type: string, format: date-time }
+    CreatedLt:
+      name: created_lt
+      in: query
+      required: false
+      schema: { type: string, format: date-time }
+    PaymentIdPath:
+      name: payment_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/PaymentId' }
+    PayoutIdPath:
+      name: payout_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/PayoutId' }
+
+  headers:
+    RequestId:
+      description: Unique id of this request; quote it to support.
+      schema: { type: string }
+    IdempotentReplayed:
+      description: '`true` when this response replays an earlier request with the same Idempotency-Key.'
+      schema: { type: boolean }
+    RateLimitRemaining:
+      description: Requests left in the current window.
+      schema: { type: integer }
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema: { type: integer }
+
+  responses:
+    BadRequest:
+      description: The request is malformed or fails validation.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Missing, invalid, expired or replayed signature.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: The API key lacks the required scope, or the merchant account is not allowed to do this.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: No such resource for this merchant.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: |
+        `request_in_progress` (same Idempotency-Key still running; see Retry-After) or an invalid state
+        transition such as `payment_not_capturable`.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unprocessable:
+      description: |
+        Well-formed but not allowed: `idempotency_key_reused`, `amount_exceeds_refundable`,
+        `insufficient_balance`, `currency_not_supported`, `card_metadata_invalid`, `card_number_detected`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ServiceUnavailable:
+      description: Temporarily overloaded (load shedding). Safe to retry with the same Idempotency-Key.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    PaymentId:
+      type: string
+      pattern: '^pay_[0-9a-f]{32}$'
+      description: '`pay_` + the UUIDv7 as 32 hex digits (time-ordered).'
+      example: pay_0193800000007000800000000000a00f
+    RefundId:
+      type: string
+      pattern: '^re_[0-9a-f]{32}$'
+    PayoutId:
+      type: string
+      pattern: '^po_[0-9a-f]{32}$'
+    BankAccountId:
+      type: string
+      pattern: '^ba_[0-9a-f]{32}$'
+    EventId:
+      type: string
+      pattern: '^evt_[0-9a-f]{32}$'
+    Amount:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 99999999999
+      description: In the currency's minor unit (e.g. 4999 = 49.99 INR).
+    Currency:
+      type: string
+      pattern: '^[A-Z]{3}$'
+      description: ISO 4217, upper case.
+      example: INR
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, format: int64 }
+        currency: { $ref: '#/components/schemas/Currency' }
+    Metadata:
+      type: object
+      maxProperties: 20
+      propertyNames: { maxLength: 40 }
+      additionalProperties: { type: string, maxLength: 500 }
+      description: Your key/value pairs. Values that look like card numbers are rejected.
+    Timestamp:
+      type: string
+      format: date-time
+      example: '2026-12-05T10:15:30.123Z'
+
+    PaymentStatus:
+      type: string
+      enum: [authorizing, requires_review, authorized, captured, partially_refunded, refunded, declined, failed, canceled, reversed]
+      description: 'See the state machine. New values may be added: treat unknown values as "processing".'
+
+    CreatePaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [amount, currency, payment_method]
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        capture_method:
+          type: string
+          enum: [automatic, manual]
+          default: automatic
+        payment_method:
+          type: object
+          additionalProperties: false
+          required: [type, token, token_metadata]
+          properties:
+            type:
+              type: string
+              const: card
+            token:
+              type: string
+              maxLength: 200
+              description: Vault token for the card.
+            token_metadata:
+              type: string
+              maxLength: 4096
+              description: Vault-signed JWS with brand, BIN, last 4, expiry, country, funding and fingerprint. Verified with the vault's public key; never trusted unsigned.
+        customer:
+          type: object
+          additionalProperties: false
+          properties:
+            email: { type: string, format: email, maxLength: 254 }
+            phone: { type: string, pattern: '^\+[1-9][0-9]{6,14}$', description: E.164 }
+            name: { type: string, maxLength: 200 }
+        billing_address:
+          type: object
+          additionalProperties: false
+          properties:
+            country: { type: string, pattern: '^[A-Z]{2}$' }
+            postal_code: { type: string, maxLength: 20 }
+        device:
+          type: object
+          additionalProperties: false
+          description: The shopper's session, collected by your checkout. Strongly improves fraud scoring.
+          properties:
+            ip_address: { type: string, maxLength: 45, description: IPv4 or IPv6 }
+            device_id: { type: string, maxLength: 128 }
+            user_agent: { type: string, maxLength: 512 }
+        description: { type: string, maxLength: 500 }
+        statement_descriptor:
+          type: string
+          maxLength: 22
+          pattern: '^[A-Za-z0-9 .,*-]+$'
+        metadata: { $ref: '#/components/schemas/Metadata' }
+
+    Payment:
+      type: object
+      required: [id, object, status, amount, amount_captured, amount_refunded, currency, capture_method, payment_method, created_at, livemode]
+      properties:
+        id: { $ref: '#/components/schemas/PaymentId' }
+        object: { type: string, const: payment }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        amount: { $ref: '#/components/schemas/Amount' }
+        amount_captured: { type: integer, format: int64, minimum: 0 }
+        amount_refunded: { type: integer, format: int64, minimum: 0 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        capture_method: { type: string, enum: [automatic, manual] }
+        payment_method:
+          type: object
+          required: [type, card]
+          properties:
+            type: { type: string, const: card }
+            card:
+              type: object
+              required: [brand, last4, exp_month, exp_year]
+              properties:
+                brand: { type: string, example: visa }
+                last4: { type: string, pattern: '^[0-9]{4}$' }
+                exp_month: { type: integer, minimum: 1, maximum: 12 }
+                exp_year: { type: integer }
+                country: { type: [string, 'null'] }
+                funding: { type: [string, 'null'], enum: [credit, debit, prepaid, null] }
+        risk:
+          type: object
+          required: [decision, score]
+          properties:
+            decision: { type: string, enum: [approve, review, decline] }
+            score: { type: integer, minimum: 0, maximum: 100 }
+            reasons: { type: array, items: { type: string } }
+            unscored:
+              type: boolean
+              description: True if the fraud engine was unavailable and your fallback policy decided.
+        decline_code:
+          type: [string, 'null']
+          description: e.g. `fraud_declined`, `insufficient_funds`, `do_not_honor`, `expired_card`.
+        failure_code: { type: [string, 'null'] }
+        cancellation_reason: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        statement_descriptor: { type: [string, 'null'] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        authorized_at: { type: [string, 'null'], format: date-time }
+        captured_at: { type: [string, 'null'], format: date-time }
+        canceled_at: { type: [string, 'null'], format: date-time }
+        livemode: { type: boolean }
+
+    CreateRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [payment_id]
+      properties:
+        payment_id: { $ref: '#/components/schemas/PaymentId' }
+        amount:
+          description: Defaults to the remaining refundable amount.
+          $ref: '#/components/schemas/Amount'
+        reason: { type: string, enum: [requested_by_customer, duplicate, fraudulent, other] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
+
+    Refund:
+      type: object
+      required: [id, object, payment_id, amount, currency, status, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/RefundId' }
+        object: { type: string, const: refund }
+        payment_id: { $ref: '#/components/schemas/PaymentId' }
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        reason: { type: [string, 'null'] }
+        failure_code: { type: [string, 'null'] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+
+    CreatePayoutRequest:
+      type: object
+      additionalProperties: false
+      required: [amount, currency, bank_account_id]
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        bank_account_id: { $ref: '#/components/schemas/BankAccountId' }
+        description: { type: string, maxLength: 200 }
+
+    Payout:
+      type: object
+      required: [id, object, amount, currency, status, bank_account, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/PayoutId' }
+        object: { type: string, const: payout }
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        status: { type: string, enum: [pending, in_transit, paid, failed, canceled] }
+        bank_account:
+          type: object
+          required: [id, last4]
+          properties:
+            id: { $ref: '#/components/schemas/BankAccountId' }
+            last4: { type: string, pattern: '^[0-9]{4}$' }
+        description: { type: [string, 'null'] }
+        failure_code: { type: [string, 'null'] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        paid_at: { type: [string, 'null'], format: date-time }
+
+    Balance:
+      type: object
+      required: [object, available, pending, reserved, as_of]
+      properties:
+        object: { type: string, const: balance }
+        available: { type: array, items: { $ref: '#/components/schemas/Money' }, description: 'Can be paid out now.' }
+        pending: { type: array, items: { $ref: '#/components/schemas/Money' }, description: 'Captured, not yet settled.' }
+        reserved: { type: array, items: { $ref: '#/components/schemas/Money' }, description: 'Held for pending payouts.' }
+        as_of: { $ref: '#/components/schemas/Timestamp' }
+
+    ListEnvelope:
+      type: object
+      required: [object, data, has_more, next_cursor]
+      properties:
+        object: { type: string, const: list }
+        data: { type: array, items: {} }
+        has_more: { type: boolean }
+        next_cursor: { type: [string, 'null'] }
+
+    Event:
+      type: object
+      required: [id, object, type, api_version, created_at, livemode, data]
+      properties:
+        id: { $ref: '#/components/schemas/EventId' }
+        object: { type: string, const: event }
+        type:
+          type: string
+          enum:
+            - payment.authorized
+            - payment.requires_review
+            - payment.declined
+            - payment.failed
+            - payment.captured
+            - payment.canceled
+            - payment.reversed
+            - refund.succeeded
+            - refund.failed
+            - payout.pending
+            - payout.paid
+            - payout.failed
+            - payout.canceled
+          description: New types may be added; ignore types you don't handle.
+        api_version: { type: string, const: v1 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        livemode: { type: boolean }
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              oneOf:
+                - $ref: '#/components/schemas/Payment'
+                - $ref: '#/components/schemas/Refund'
+                - $ref: '#/components/schemas/Payout'
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status, code, request_id]
+      properties:
+        type: { type: string, format: uri, example: 'https://docs.payguard.example/errors/idempotency_key_reused' }
+        title: { type: string, example: Idempotency key reused with a different request }
+        status: { type: integer, example: 422 }
+        detail: { type: string }
+        instance: { type: string, description: The request path. }
+        code:
+          type: string
+          description: Stable machine-readable code (snake_case). New codes may be added.
+          example: idempotency_key_reused
+        request_id: { type: string }
+        retryable: { type: boolean, description: Safe to retry with the same Idempotency-Key. }
+        errors:
+          type: array
+          description: Field-level validation errors (400).
+          items:
+            type: object
+            required: [field, code, message]
+            properties:
+              field: { type: string, example: amount }
+              code: { type: string, example: too_small }
+              message: { type: string }

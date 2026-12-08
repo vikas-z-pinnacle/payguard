@@ -1,0 +1,9 @@
+apiVersion: v2
+name: payguard
+description: PayGuard payments platform - all application services, the dashboard and maintenance jobs (ADR-0015).
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.29.0-0"
+maintainers:
+  - name: PayGuard platform team

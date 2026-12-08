@@ -1,0 +1,32 @@
+[versions]
+java = "21"
+spring-boot = "3.5.16"
+avro = "1.12.0"
+confluent = "7.9.9"
+resilience4j = "2.3.0"
+nimbus = "10.10"
+networknt = "1.5.9"
+wiremock = "3.13.2"
+archunit = "1.4.1"
+junit = "5.12.2"
+assertj = "3.27.3"
+clickhouse = "0.11.2"
+
+[libraries]
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
+avro = { module = "org.apache.avro:avro", version.ref = "avro" }
+spotbugs-gradle-plugin = { module = "com.github.spotbugs.snom:spotbugs-gradle-plugin", version = "6.1.7" }
+avro-compiler = { module = "org.apache.avro:avro-compiler", version.ref = "avro" }
+confluent-avro-serializer = { module = "io.confluent:kafka-avro-serializer", version.ref = "confluent" }
+resilience4j-spring-boot3 = { module = "io.github.resilience4j:resilience4j-spring-boot3", version.ref = "resilience4j" }
+resilience4j-circuitbreaker = { module = "io.github.resilience4j:resilience4j-circuitbreaker", version.ref = "resilience4j" }
+nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus" }
+networknt-json-schema = { module = "com.networknt:json-schema-validator", version.ref = "networknt" }
+wiremock = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
+archunit = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+assertj = { module = "org.assertj:assertj-core", version.ref = "assertj" }
+clickhouse-client = { module = "com.clickhouse:client-v2", version.ref = "clickhouse" }

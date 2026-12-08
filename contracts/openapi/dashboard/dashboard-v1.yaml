@@ -1,0 +1,1016 @@
+openapi: 3.1.0
+info:
+  title: PayGuard Dashboard API (BFF)
+  version: 1.0.0
+  summary: Same-origin API for dashboard-web, served by api-gateway as Backend-for-Frontend.
+  description: |
+    Authentication is an `HttpOnly` session cookie set by the gateway after OIDC login (ADR-0013);
+    the browser never holds tokens. State-changing requests must also send the `X-CSRF-Token`
+    header (double-submit; value from the `PG_CSRF` cookie).
+
+    **Tenancy.** Merchant users act on their own merchant. Ops users (`OPS_ANALYST`,
+    `PLATFORM_ADMIN`) may pass `merchant_id` to view one merchant, or omit it on analytics
+    endpoints for platform-wide figures. Every cross-tenant read is audit-logged.
+
+    Time series never return more than `max_points` points per series: the server picks the
+    bucket size (minute, hour or day) from the range and the chart width.
+  license:
+    name: Proprietary
+    url: https://payguard.example/legal/api-terms
+
+servers:
+  - url: https://dashboard.payguard.example
+    description: Production (same origin as the web app)
+
+security:
+  - sessionCookie: []
+
+tags:
+  - name: Session
+    description: The signed-in user and their merchants.
+  - name: Analytics
+    description: Read-side analytics served from ClickHouse, including the live SSE feed.
+  - name: Settings
+    description: Merchant settings and fraud policy.
+  - name: Developers
+    description: API keys and webhook endpoints.
+  - name: Reviews
+    description: Manual fraud review queue for ops analysts.
+  - name: Admin
+    description: Platform administration (PLATFORM_ADMIN; every action audited).
+
+paths:
+  /dashboard/v1/me:
+    get:
+      tags: [Session]
+      operationId: getMe
+      summary: Current user, roles and accessible merchants
+      responses:
+        '200':
+          description: The signed-in user.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user_id, name, email, roles, merchants]
+                properties:
+                  user_id: { type: string }
+                  name: { type: string }
+                  email: { type: string, format: email }
+                  roles:
+                    type: array
+                    items: { type: string, enum: [PLATFORM_ADMIN, OPS_ANALYST, MERCHANT_ADMIN, MERCHANT_DEVELOPER, MERCHANT_ANALYST] }
+                  merchants:
+                    type: array
+                    items:
+                      type: object
+                      required: [merchant_id, display_name, role]
+                      properties:
+                        merchant_id: { type: string, format: uuid }
+                        display_name: { type: string }
+                        role: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /dashboard/v1/analytics/summary:
+    get:
+      tags: [Analytics]
+      operationId: getAnalyticsSummary
+      summary: Headline figures for a time range
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/CurrencyFilter'
+      responses:
+        '200':
+          description: Totals for the range.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /dashboard/v1/analytics/timeseries:
+    get:
+      tags: [Analytics]
+      operationId: getAnalyticsTimeseries
+      summary: One or more metrics over time, downsampled for the chart width
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/CurrencyFilter'
+        - name: metrics
+          in: query
+          required: true
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 4
+            items: { $ref: '#/components/schemas/Metric' }
+        - name: max_points
+          in: query
+          required: false
+          description: Usually the chart's pixel width.
+          schema: { type: integer, minimum: 10, maximum: 2000, default: 500 }
+      responses:
+        '200':
+          description: Series aligned on the same buckets.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Timeseries' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /dashboard/v1/analytics/breakdown:
+    get:
+      tags: [Analytics]
+      operationId: getAnalyticsBreakdown
+      summary: Totals split by one dimension (geo, device, card brand, decline reason)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/CurrencyFilter'
+        - name: dimension
+          in: query
+          required: true
+          schema: { type: string, enum: [ip_country, card_brand, device_type, decline_code] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        '200':
+          description: Rows sorted by attempts, descending; the remainder is summed into `other`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dimension, rows, other]
+                properties:
+                  dimension: { type: string }
+                  rows:
+                    type: array
+                    items: { $ref: '#/components/schemas/BreakdownRow' }
+                  other: { $ref: '#/components/schemas/BreakdownRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /dashboard/v1/analytics/transactions:
+    get:
+      tags: [Analytics]
+      operationId: listTransactions
+      summary: Transaction table (virtualised in the UI), newest first
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: status
+          in: query
+          required: false
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { type: string }
+        - name: min_fraud_score
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 100 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: A page of transactions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/TransactionRow' }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /dashboard/v1/analytics/fraud-alerts:
+    get:
+      tags: [Analytics]
+      operationId: listFraudAlerts
+      summary: Recent high-risk decisions (declines, reviews, and approvals with score >= review threshold - 10)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - name: since
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: Alerts, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/FraudAlert' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /dashboard/v1/analytics/live:
+    get:
+      tags: [Analytics]
+      operationId: streamLiveFeed
+      summary: Live feed (Server-Sent Events)
+      description: |
+        `text/event-stream` (ADR-0012). Every 500 ms the server sends one `frame` event with up to
+        50 sampled transactions plus exact counters for the window; `fraud_alert` events are sent
+        immediately and never sampled. A comment line (`: keepalive`) is sent every 15 s. On reconnect,
+        refetch the last 5 minutes with the REST endpoints, then resume.
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+      responses:
+        '200':
+          description: Event stream. Each `data:` line is one JSON object matching LiveFrame or FraudAlert.
+          content:
+            text/event-stream:
+              schema:
+                description: |
+                  Schema of the JSON in each event's `data:` line: `frame` events carry a LiveFrame,
+                  `fraud_alert` events a FraudAlert. On the wire:
+                  ```
+                  event: frame
+                  id: 1733400000500
+                  data: {"window_start":"...","window_end":"...","counters":{...},"sample":[...]}
+
+                  event: fraud_alert
+                  data: {"payment_id":"...","score":93,...}
+                  ```
+                oneOf:
+                  - $ref: '#/components/schemas/LiveFrame'
+                  - $ref: '#/components/schemas/FraudAlert'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /dashboard/v1/merchant/settings:
+    get:
+      tags: [Settings]
+      operationId: getMerchantSettings
+      summary: Merchant settings, including fraud policy
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+      responses:
+        '200':
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MerchantSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Settings]
+      operationId: updateMerchantSettings
+      summary: Update settings (MERCHANT_ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+        - name: If-Match
+          in: header
+          required: true
+          description: The `version` you read; prevents lost updates (optimistic locking).
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: '#/components/schemas/MerchantSettingsPatch' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MerchantSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '412':
+          description: Version changed since you read it; reload and retry.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /dashboard/v1/merchant/api-keys:
+    get:
+      tags: [Developers]
+      operationId: listApiKeys
+      summary: List API keys (secrets are never returned)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+      responses:
+        '200':
+          description: Keys.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ApiKey' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Developers]
+      operationId: createApiKey
+      summary: Create an API key (secret shown once)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, scopes]
+              properties:
+                mode: { type: string, enum: [live, test] }
+                scopes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: { type: string, enum: ['payments:write', 'refunds:write', 'payouts:write', read] }
+                description: { type: string, maxLength: 200 }
+                expires_at: { type: string, format: date-time }
+      responses:
+        '201':
+          description: Created. `secret` is returned only in this response.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiKey'
+                  - type: object
+                    required: [secret]
+                    properties:
+                      secret: { type: string, description: Store it now; it cannot be shown again. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /dashboard/v1/merchant/api-keys/{key_id}/revoke:
+    post:
+      tags: [Developers]
+      operationId: revokeApiKey
+      summary: Revoke an API key (takes effect within seconds)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+        - name: key_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^pk_(live|test)_[0-9A-Za-z]{24}$' }
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKey' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /dashboard/v1/merchant/webhook-endpoints:
+    get:
+      tags: [Developers]
+      operationId: listWebhookEndpoints
+      summary: List webhook endpoints
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+      responses:
+        '200':
+          description: Endpoints.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WebhookEndpoint' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Developers]
+      operationId: createWebhookEndpoint
+      summary: Add a webhook endpoint (signing secret shown once)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEndpointInput' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/WebhookEndpoint'
+                  - type: object
+                    required: [signing_secret]
+                    properties:
+                      signing_secret: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /dashboard/v1/merchant/webhook-endpoints/{endpoint_id}:
+    patch:
+      tags: [Developers]
+      operationId: updateWebhookEndpoint
+      summary: Change URL, subscribed events, or enable/disable
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/EndpointIdPath'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                url: { type: string, format: uri, pattern: '^https://', maxLength: 2048 }
+                enabled_events: { type: array, minItems: 1, items: { type: string } }
+                status: { type: string, enum: [enabled, disabled] }
+                description: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookEndpoint' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Developers]
+      operationId: deleteWebhookEndpoint
+      summary: Delete a webhook endpoint
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/EndpointIdPath'
+      responses:
+        '204':
+          description: Deleted; pending deliveries are canceled.
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /dashboard/v1/merchant/webhook-endpoints/{endpoint_id}/rotate-secret:
+    post:
+      tags: [Developers]
+      operationId: rotateWebhookSecret
+      summary: Rotate the signing secret (old secret keeps signing for the overlap period)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/EndpointIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                overlap_hours: { type: integer, minimum: 0, maximum: 168, default: 24 }
+      responses:
+        '200':
+          description: Rotated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [signing_secret, previous_secret_expires_at]
+                properties:
+                  signing_secret: { type: string }
+                  previous_secret_expires_at: { type: string, format: date-time }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /dashboard/v1/merchant/webhook-endpoints/{endpoint_id}/deliveries:
+    get:
+      tags: [Developers]
+      operationId: listWebhookDeliveries
+      summary: Delivery log for an endpoint (30 days)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/EndpointIdPath'
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [pending, succeeded, failed_retrying, exhausted] }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Deliveries, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/WebhookDelivery' }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /dashboard/v1/merchant/webhook-endpoints/{endpoint_id}/deliveries/{delivery_id}/resend:
+    post:
+      tags: [Developers]
+      operationId: resendWebhookDelivery
+      summary: Retry a delivery now (e.g. after an EXHAUSTED delivery was fixed)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/EndpointIdPath'
+        - name: delivery_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Scheduled for immediate delivery.
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /dashboard/v1/merchant/bank-accounts:
+    get:
+      tags: [Settings]
+      operationId: listBankAccounts
+      summary: Payout bank accounts (masked)
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+      responses:
+        '200':
+          description: Bank accounts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BankAccount' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Settings]
+      operationId: addBankAccount
+      summary: Add a payout bank account (MERCHANT_ADMIN); usable once ops verify it
+      parameters:
+        - $ref: '#/components/parameters/MerchantScope'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [country, currency, holder_name, account_number, routing_code]
+              properties:
+                country: { type: string, pattern: '^[A-Z]{2}$' }
+                currency: { type: string, pattern: '^[A-Z]{3}$' }
+                holder_name: { type: string, minLength: 1, maxLength: 140 }
+                account_number: { type: string, pattern: '^[0-9A-Z]{6,34}$', description: Encrypted at rest; never returned. }
+                routing_code: { type: string, pattern: '^[0-9A-Z]{4,20}$', description: 'IFSC, sort code or ABA routing number.' }
+      responses:
+        '201':
+          description: Added, pending verification.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankAccount' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /dashboard/v1/admin/merchants:
+    post:
+      tags: [Admin]
+      operationId: createMerchant
+      summary: Onboard a merchant and its first MERCHANT_ADMIN (PLATFORM_ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [legal_name, display_name, country, default_currency, mcc, admin_subject]
+              properties:
+                legal_name: { type: string, maxLength: 200 }
+                display_name: { type: string, maxLength: 100 }
+                country: { type: string, pattern: '^[A-Z]{2}$' }
+                default_currency: { type: string, pattern: '^[A-Z]{3}$' }
+                mcc: { type: string, pattern: '^[0-9]{4}$' }
+                website: { type: string, format: uri }
+                admin_subject: { type: string, description: OIDC subject of the merchant's first admin. }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MerchantSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /dashboard/v1/admin/merchants/{merchant_id}/status:
+    post:
+      tags: [Admin]
+      operationId: changeMerchantStatus
+      summary: Suspend, freeze, reactivate or close a merchant (PLATFORM_ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/MerchantIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, reason]
+              properties:
+                status: { type: string, enum: [active, suspended, frozen, closed] }
+                reason: { type: string, minLength: 5, maxLength: 1000 }
+      responses:
+        '200':
+          description: Changed (or unchanged if already in that status).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MerchantSettings' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Not allowed from the current status (e.g. a closed merchant).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /dashboard/v1/admin/merchants/{merchant_id}/bank-accounts/{bank_account_id}/verify:
+    post:
+      tags: [Admin]
+      operationId: verifyBankAccount
+      summary: Mark a bank account verified after the penny-drop check (PLATFORM_ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/MerchantIdPath'
+        - name: bank_account_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Verified.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankAccount' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /dashboard/v1/reviews:
+    get:
+      tags: [Reviews]
+      operationId: listReviews
+      summary: Payments awaiting fraud review (ops)
+      parameters:
+        - name: merchant_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Oldest first (closest to the 24 h auto-reject).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/TransactionRow' }
+                  next_cursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /dashboard/v1/reviews/{payment_id}/decision:
+    post:
+      tags: [Reviews]
+      operationId: decideReview
+      summary: Approve (capture) or reject (void) a payment under review
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - name: payment_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^pay_[0-9a-f]{32}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision, note]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                note: { type: string, minLength: 5, maxLength: 1000 }
+      responses:
+        '200':
+          description: Decision applied.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionRow' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: The payment is no longer under review (already decided or auto-rejected).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: PG_SESSION
+
+  parameters:
+    MerchantScope:
+      name: merchant_id
+      in: query
+      required: false
+      description: Ops only. Merchant users are always scoped to their own merchant; a different value returns 403.
+      schema: { type: string, format: uuid }
+    From:
+      name: from
+      in: query
+      required: true
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      required: true
+      description: Exclusive. Maximum range 400 days.
+      schema: { type: string, format: date-time }
+    CurrencyFilter:
+      name: currency
+      in: query
+      required: false
+      description: Metrics are per currency; without this filter the currency with the most activity in the range is used (ADR-0025).
+      schema: { type: string, pattern: '^[A-Z]{3}$' }
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string }
+    EndpointIdPath:
+      name: endpoint_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    MerchantIdPath:
+      name: merchant_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: Invalid parameters.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: No valid session; the app redirects to login.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Role or tenant not allowed.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Not found (or not visible to you).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: Too many requests or live streams (max 3 per user).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Metric:
+      type: string
+      enum: [attempts, approved, declined, fraud_declined, approval_rate, fraud_decline_rate, captured_amount, refunded_amount, average_ticket, average_fraud_score, unscored]
+    Summary:
+      type: object
+      required: [currency, attempts, approved, declined, fraud_declined, approval_rate, captured_amount, refunded_amount, average_ticket, unscored, as_of]
+      properties:
+        currency: { type: string }
+        attempts: { type: integer }
+        approved: { type: integer }
+        declined: { type: integer }
+        fraud_declined: { type: integer }
+        approval_rate: { type: number, minimum: 0, maximum: 1 }
+        captured_amount: { type: integer, format: int64, description: Minor units. }
+        refunded_amount: { type: integer, format: int64 }
+        average_ticket: { type: integer, format: int64 }
+        unscored: { type: integer, description: Payments decided by the fallback policy while fraud scoring was unavailable. }
+        as_of: { type: string, format: date-time, description: Data freshness (newest ingested event). }
+    Timeseries:
+      type: object
+      required: [bucket, currency, timestamps, series]
+      properties:
+        bucket: { type: string, enum: [minute, five_minutes, hour, day] }
+        currency: { type: string }
+        timestamps:
+          type: array
+          items: { type: string, format: date-time }
+        series:
+          type: object
+          description: Metric name -> values aligned with `timestamps` (null = no data).
+          additionalProperties:
+            type: array
+            items: { type: [number, 'null'] }
+    BreakdownRow:
+      type: object
+      required: [key, attempts, approved, approval_rate, captured_amount]
+      properties:
+        key: { type: string }
+        attempts: { type: integer }
+        approved: { type: integer }
+        approval_rate: { type: number }
+        captured_amount: { type: integer, format: int64 }
+    TransactionRow:
+      type: object
+      required: [payment_id, merchant_id, status, amount, currency, created_at]
+      properties:
+        payment_id: { type: string }
+        merchant_id: { type: string, format: uuid }
+        status: { type: string }
+        amount: { type: integer, format: int64 }
+        amount_captured: { type: integer, format: int64 }
+        amount_refunded: { type: integer, format: int64 }
+        currency: { type: string }
+        card_brand: { type: string }
+        ip_country: { type: string }
+        device_type: { type: string }
+        fraud_decision: { type: string }
+        fraud_score: { type: integer }
+        decline_code: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+    FraudAlert:
+      type: object
+      required: [payment_id, merchant_id, decision, score, reasons, amount, currency, decided_at]
+      properties:
+        payment_id: { type: string }
+        merchant_id: { type: string, format: uuid }
+        decision: { type: string, enum: [approve, review, decline] }
+        score: { type: integer }
+        reasons: { type: array, items: { type: string } }
+        degraded: { type: boolean }
+        amount: { type: integer, format: int64 }
+        currency: { type: string }
+        decided_at: { type: string, format: date-time }
+    LiveFrame:
+      type: object
+      required: [window_start, window_end, counters, sample]
+      properties:
+        window_start: { type: string, format: date-time }
+        window_end: { type: string, format: date-time }
+        counters:
+          type: object
+          required: [attempts, approved, declined, fraud_declined, captured_amount, currency]
+          properties:
+            attempts: { type: integer }
+            approved: { type: integer }
+            declined: { type: integer }
+            fraud_declined: { type: integer }
+            captured_amount: { type: integer, format: int64 }
+            currency: { type: string }
+        sample:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/TransactionRow' }
+        sampled:
+          type: boolean
+          description: True when more transactions happened in the window than `sample` holds.
+    MerchantSettings:
+      type: object
+      required: [merchant_id, display_name, country, default_currency, status, fraud_policy, payouts_enabled, version]
+      properties:
+        merchant_id: { type: string, format: uuid }
+        display_name: { type: string }
+        country: { type: string }
+        default_currency: { type: string }
+        status: { type: string, enum: [active, suspended, frozen, closed] }
+        fraud_policy: { $ref: '#/components/schemas/FraudPolicy' }
+        payouts_enabled: { type: boolean }
+        version: { type: string }
+    MerchantSettingsPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 100 }
+        fraud_policy: { $ref: '#/components/schemas/FraudPolicy' }
+    FraudPolicy:
+      type: object
+      additionalProperties: false
+      properties:
+        fallback_mode:
+          type: string
+          enum: [threshold, allow_all, decline_all]
+          description: What happens when fraud scoring is unavailable.
+        fallback_threshold:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Threshold mode, minor units of the default currency.
+        review_score: { type: integer, minimum: 0, maximum: 100 }
+        decline_score: { type: integer, minimum: 0, maximum: 100 }
+    ApiKey:
+      type: object
+      required: [key_id, mode, scopes, status, secret_hint, created_at]
+      properties:
+        key_id: { type: string }
+        mode: { type: string, enum: [live, test] }
+        scopes: { type: array, items: { type: string } }
+        status: { type: string, enum: [active, revoked, expired] }
+        secret_hint: { type: string, description: Last 4 characters of the secret. }
+        description: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+    WebhookEndpointInput:
+      type: object
+      additionalProperties: false
+      required: [url, enabled_events]
+      properties:
+        url: { type: string, format: uri, pattern: '^https://', maxLength: 2048 }
+        enabled_events:
+          type: array
+          minItems: 1
+          items: { type: string, description: 'An event type, or "*" for all.' }
+        description: { type: string, maxLength: 200 }
+    WebhookEndpoint:
+      type: object
+      required: [endpoint_id, url, enabled_events, status, created_at]
+      properties:
+        endpoint_id: { type: string, format: uuid }
+        url: { type: string }
+        enabled_events: { type: array, items: { type: string } }
+        status: { type: string, enum: [enabled, disabled, disabled_failing] }
+        description: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+    BankAccount:
+      type: object
+      required: [bank_account_id, country, currency, last4, status, created_at]
+      properties:
+        bank_account_id: { type: string, format: uuid }
+        country: { type: string }
+        currency: { type: string }
+        last4: { type: string }
+        status: { type: string, enum: [pending_verification, verified, disabled] }
+        created_at: { type: string, format: date-time }
+    WebhookDelivery:
+      type: object
+      required: [delivery_id, event_id, event_type, status, attempt_count, created_at]
+      properties:
+        delivery_id: { type: string, format: uuid }
+        event_id: { type: string }
+        event_type: { type: string }
+        status: { type: string }
+        attempt_count: { type: integer }
+        next_attempt_at: { type: [string, 'null'], format: date-time }
+        last_http_status: { type: [integer, 'null'] }
+        last_error_code: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string }
+        request_id: { type: string }

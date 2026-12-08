@@ -1,0 +1,8 @@
+{
+  "type": "enum",
+  "name": "PaymentStatus",
+  "namespace": "com.payguard.events.common",
+  "doc": "See docs/04-payment-state-machine.md. UNKNOWN is the evolution default: readers map unknown future symbols to it.",
+  "symbols": ["UNKNOWN", "AUTHORIZING", "REQUIRES_REVIEW", "AUTHORIZED", "CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED", "DECLINED", "FAILED", "CANCELED", "REVERSED"],
+  "default": "UNKNOWN"
+}

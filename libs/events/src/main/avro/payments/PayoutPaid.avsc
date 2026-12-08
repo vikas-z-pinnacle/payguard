@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "PayoutPaid",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Bank confirmed the transfer.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payout", "type": "PayoutDetails"},
+    {"name": "paid_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

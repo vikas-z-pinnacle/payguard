@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "PayoutRequested",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Payout created after a successful ledger reservation. Topic payments.payout.events.v1, key merchant_id.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payout", "type": "PayoutDetails"}
+  ]
+}

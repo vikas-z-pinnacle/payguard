@@ -1,0 +1,12 @@
+**/node_modules
+**/.gradle
+**/build/tmp
+**/build/classes
+**/build/resources
+**/build/reports
+**/build/test-results
+dashboard-web/dist
+dashboard-web/playwright-report
+dashboard-web/test-results
+.git
+node

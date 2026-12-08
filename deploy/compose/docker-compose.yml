@@ -1,0 +1,311 @@
+# PayGuard full stack for local development, demos and the full-stack e2e/chaos suites.
+#   tools/stack.sh up        builds jars + images, generates dev keys, starts everything, waits for health
+#   tools/stack.sh down      stops and removes containers and volumes
+# Dashboard: http://localhost:8088 (users ops/ops and merchant/merchant). Keycloak admin: http://localhost:8180 (admin/admin).
+# Sizes are trimmed for a ~10 GB Docker host: 3 partitions, RF 1, small heaps. Production topology: ADR-0015, Helm chart.
+name: payguard
+
+x-service: &service
+  restart: unless-stopped
+  mem_limit: 400m
+  environment: &service-env
+    KAFKA_BOOTSTRAP: kafka:9092
+    SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    # Locally the services register their own schemas; in CI/CD a pipeline step registers them
+    # with compatibility checks before deploy (ADR-0007).
+    PAYGUARD_SCHEMA_REGISTRY_AUTO_REGISTER: "true"
+    JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -Xss512k"
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q UP"]
+    interval: 5s
+    timeout: 3s
+    retries: 60
+    start_period: 20s
+
+services:
+  # ---------------------------------------------------------------- data stores
+  postgres:
+    image: postgres:17-alpine
+    mem_limit: 384m
+    environment:
+      POSTGRES_PASSWORD: postgres
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=10", "-c", "max_wal_senders=10",
+              "-c", "max_connections=200", "-c", "shared_buffers=96MB"]
+    volumes:
+      - ./postgres/00-bootstrap.sql:/docker-entrypoint-initdb.d/00-bootstrap.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 40
+
+  redis-core:
+    image: redis:7.4-alpine
+    mem_limit: 128m
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction", "--appendonly", "yes", "--appendfsync", "everysec"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  redis-fraud:
+    image: redis:7.4-alpine
+    mem_limit: 128m
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    mem_limit: 900m
+    environment:
+      CLICKHOUSE_USER: admin
+      CLICKHOUSE_PASSWORD: admin
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - ../../analytics/clickhouse/migrations:/migrations:ro
+      - ./clickhouse/00-migrate.sh:/docker-entrypoint-initdb.d/00-migrate.sh:ro
+      - chdata:/var/lib/clickhouse
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse client --user admin --password admin -q 'SHOW USERS' | grep -q ops_api"]
+      interval: 3s
+      retries: 60
+
+  # ---------------------------------------------------------------- streaming
+  kafka:
+    image: apache/kafka:3.9.1
+    mem_limit: 640m
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      retries: 40
+
+  topics-init:
+    image: apache/kafka:3.9.1
+    depends_on: { kafka: { condition: service_healthy } }
+    entrypoint: ["/bin/sh", "/scripts/create-topics.sh"]
+    volumes:
+      - ./kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    restart: "no"
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.9.2
+    mem_limit: 448m
+    depends_on: { kafka: { condition: service_healthy } }
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:9092
+      SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: backward
+      SCHEMA_REGISTRY_HEAP_OPTS: "-Xms128m -Xmx256m"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/subjects >/dev/null"]
+      interval: 5s
+      retries: 40
+
+  connect:
+    image: quay.io/debezium/connect:3.0.8.Final
+    mem_limit: 640m
+    depends_on: { kafka: { condition: service_healthy } }
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: payguard-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      HEAP_OPTS: "-Xms256m -Xmx384m"
+      CONNECT_CONFIG_PROVIDERS: file
+      CONNECT_CONFIG_PROVIDERS_FILE_CLASS: org.apache.kafka.common.config.provider.FileConfigProvider
+    volumes:
+      - ./connect/connect.properties:/secrets/connect.properties:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/connectors >/dev/null"]
+      interval: 5s
+      retries: 60
+
+  # Registers the outbox connectors once the services have created their outbox tables and publications.
+  connect-init:
+    image: quay.io/debezium/connect:3.0.8.Final
+    depends_on:
+      connect: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+      ledger-service: { condition: service_healthy }
+      merchant-service: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "/connectors/register.sh"]
+    volumes:
+      - ./connect:/connectors:ro
+    restart: "no"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1.4
+    mem_limit: 768m
+    command: ["start-dev", "--import-realm", "--http-port=8180"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Tokens say iss=http://localhost:8180/... (what browsers use); the gateway reaches Keycloak at keycloak:8180.
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=65"
+    ports: ["8180:8180"]
+    volumes:
+      - ./keycloak/payguard-realm.json:/opt/keycloak/data/import/payguard-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      retries: 60
+
+  # ---------------------------------------------------------------- services
+  merchant-service:
+    <<: *service
+    image: payguard/merchant-service:local
+    build: { context: ../.., dockerfile: deploy/docker/service.Dockerfile, args: { SERVICE: merchant-service } }
+    depends_on: { postgres: { condition: service_healthy }, schema-registry: { condition: service_healthy } }
+    environment:
+      <<: *service-env
+      MERCHANT_DB_URL: jdbc:postgresql://postgres:5432/merchants
+      GATEWAY_JWT_PUBLIC_KEY_PEM: ${GATEWAY_JWT_PUBLIC_KEY_PEM}
+      MERCHANT_KEK_LOCAL_1: ${MERCHANT_KEK_LOCAL_1}
+
+  fraud-service:
+    <<: *service
+    image: payguard/fraud-service:local
+    build: { context: ../.., dockerfile: deploy/docker/service.Dockerfile, args: { SERVICE: fraud-service } }
+    depends_on: { redis-fraud: { condition: service_healthy }, schema-registry: { condition: service_healthy }, topics-init: { condition: service_completed_successfully } }
+    environment:
+      <<: *service-env
+      REDIS_FRAUD_HOST: redis-fraud
+      REDIS_FRAUD_PORT: "6379"
+
+  ledger-service:
+    <<: *service
+    image: payguard/ledger-service:local
+    build: { context: ../.., dockerfile: deploy/docker/service.Dockerfile, args: { SERVICE: ledger-service } }
+    depends_on: { postgres: { condition: service_healthy }, schema-registry: { condition: service_healthy }, topics-init: { condition: service_completed_successfully } }
+    environment:
+      <<: *service-env
+      LEDGER_DB_URL: jdbc:postgresql://postgres:5432/ledger
+      GATEWAY_JWT_PUBLIC_KEY_PEM: ${GATEWAY_JWT_PUBLIC_KEY_PEM}
+
+  payment-service:
+    <<: *service
+    image: payguard/payment-service:local
+    build: { context: ../.., dockerfile: deploy/docker/service.Dockerfile, args: { SERVICE: payment-service } }
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis-core: { condition: service_healthy }
+      schema-registry: { condition: service_healthy }
+      topics-init: { condition: service_completed_successfully }
+    environment:
+      <<: *service-env
+      PAYMENTS_DB_URL: jdbc:postgresql://postgres:5432/payments
+      REDIS_CORE_HOST: redis-core
+      REDIS_CORE_PORT: "6379"
+      FRAUD_SERVICE_URL: http://fraud-service:8080
+      LEDGER_SERVICE_URL: http://ledger-service:8080
+      MERCHANT_SERVICE_URL: http://merchant-service:8080
+      GATEWAY_JWT_PUBLIC_KEY_PEM: ${GATEWAY_JWT_PUBLIC_KEY_PEM}
+      VAULT_METADATA_PUBLIC_KEY_PEM: ${VAULT_METADATA_PUBLIC_KEY_PEM}
+      PII_HASH_KEY: ${PII_HASH_KEY}
+
+  notification-service:
+    <<: *service
+    image: payguard/notification-service:local
+    build: { context: ../.., dockerfile: deploy/docker/service.Dockerfile, args: { SERVICE: notification-service } }
+    depends_on: { postgres: { condition: service_healthy }, schema-registry: { condition: service_healthy }, topics-init: { condition: service_completed_successfully } }
+    environment:
+      <<: *service-env
+      NOTIFICATION_DB_URL: jdbc:postgresql://postgres:5432/notifications
+      MERCHANT_SERVICE_URL: http://merchant-service:8080
+      PAYGUARD_LIVEMODE: "false"
+      GATEWAY_JWT_PUBLIC_KEY_PEM: ${GATEWAY_JWT_PUBLIC_KEY_PEM}
+
+  analytics-ingestor:
+    <<: *service
+    image: payguard/analytics-ingestor:local
+    build: { context: ../.., dockerfile: deploy/docker/service.Dockerfile, args: { SERVICE: analytics-ingestor } }
+    depends_on: { clickhouse: { condition: service_healthy }, schema-registry: { condition: service_healthy }, topics-init: { condition: service_completed_successfully } }
+    environment:
+      <<: *service-env
+      CLICKHOUSE_URL: http://clickhouse:8123
+      PAYGUARD_INGEST_MAX_BLOCK_WAIT: 1s
+
+  analytics-api:
+    <<: *service
+    image: payguard/analytics-api:local
+    build: { context: ../.., dockerfile: deploy/docker/service.Dockerfile, args: { SERVICE: analytics-api } }
+    depends_on: { clickhouse: { condition: service_healthy }, redis-core: { condition: service_healthy }, topics-init: { condition: service_completed_successfully } }
+    environment:
+      <<: *service-env
+      CLICKHOUSE_URL: http://clickhouse:8123
+      REDIS_CORE_HOST: redis-core
+      REDIS_CORE_PORT: "6379"
+      GATEWAY_JWT_PUBLIC_KEY_PEM: ${GATEWAY_JWT_PUBLIC_KEY_PEM}
+
+  api-gateway:
+    <<: *service
+    image: payguard/api-gateway:local
+    build: { context: ../.., dockerfile: deploy/docker/service.Dockerfile, args: { SERVICE: api-gateway } }
+    depends_on:
+      redis-core: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      merchant-service: { condition: service_healthy }
+    environment:
+      <<: *service-env
+      REDIS_CORE_HOST: redis-core
+      REDIS_CORE_PORT: "6379"
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      LEDGER_SERVICE_URL: http://ledger-service:8080
+      MERCHANT_SERVICE_URL: http://merchant-service:8080
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      ANALYTICS_API_URL: http://analytics-api:8080
+      GATEWAY_POD_COUNT: "1"
+      GATEWAY_JWT_PRIVATE_KEY_PEM: ${GATEWAY_JWT_PRIVATE_KEY_PEM}
+      PAYGUARD_LIVEMODE: "false"
+      OIDC_CLIENT_SECRET: local-dev-client-secret
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "false"   # plain http on localhost only
+      SPRING_DATA_REDIS_TIMEOUT: 500ms
+      # Browser-facing authorize URL vs back-channel token/JWKS URLs (one Keycloak, two network views).
+      SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_PAYGUARD_AUTHORIZATION_URI: http://localhost:8180/realms/payguard/protocol/openid-connect/auth
+      SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_PAYGUARD_TOKEN_URI: http://keycloak:8180/realms/payguard/protocol/openid-connect/token
+      SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_PAYGUARD_JWK_SET_URI: http://keycloak:8180/realms/payguard/protocol/openid-connect/certs
+
+  dashboard:
+    image: payguard/dashboard-web:local
+    build: { context: ../.., dockerfile: deploy/docker/dashboard.Dockerfile }
+    mem_limit: 64m
+    restart: unless-stopped
+    depends_on: { api-gateway: { condition: service_healthy } }
+    environment:
+      GATEWAY_UPSTREAM: api-gateway:8080
+    ports: ["8088:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz | grep -q ok"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  pgdata: {}
+  chdata: {}

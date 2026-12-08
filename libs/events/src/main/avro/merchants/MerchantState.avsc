@@ -1,0 +1,19 @@
+{
+  "type": "record",
+  "name": "MerchantState",
+  "namespace": "com.payguard.events.merchants",
+  "doc": "Latest merchant configuration. Compacted topic merchants.merchant.state.v1, key merchant_id. Contains NO secrets.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "merchant_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "status", "type": {"type": "enum", "name": "MerchantStatus", "symbols": ["UNKNOWN", "ACTIVE", "SUSPENDED", "FROZEN", "CLOSED"], "default": "UNKNOWN"}},
+    {"name": "display_name", "type": "string"},
+    {"name": "country", "type": "string"},
+    {"name": "default_currency", "type": "string"},
+    {"name": "fraud_policy", "type": "FraudPolicy"},
+    {"name": "payouts_enabled", "type": "boolean"},
+    {"name": "rate_limit_per_second", "type": "int", "doc": "Sustained API rate; burst = 2x."},
+    {"name": "revoked_api_key_ids", "type": {"type": "array", "items": "string"}, "default": [], "doc": "Keys revoked in the last 24 h, so gateways drop cached credentials immediately."},
+    {"name": "updated_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

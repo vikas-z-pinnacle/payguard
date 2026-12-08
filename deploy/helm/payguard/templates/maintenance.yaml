@@ -1,0 +1,57 @@
+{{- if .Values.maintenance.enabled }}
+{{- $root := . }}
+{{- range $db, $job := .Values.maintenance.jobs }}
+---
+# Daily: create partitions ahead, drop expired ones (retention, ADR-0021), purge idempotency keys.
+# Runs as the schema owner (partition DDL); idempotent, so a missed or repeated run is harmless.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: maintenance-{{ $db }}
+  labels:
+    app.kubernetes.io/part-of: payguard
+    app.kubernetes.io/name: maintenance-{{ $db }}
+spec:
+  schedule: {{ $root.Values.maintenance.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext: {{- toYaml $root.Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: psql
+              image: {{ $root.Values.maintenance.image }}
+              securityContext: {{- toYaml $root.Values.containerSecurityContext | nindent 16 }}
+              envFrom:
+                - secretRef: { name: maintenance-{{ $db }}-secrets }
+              command: ["/bin/sh", "-c"]
+              args:
+                - >
+                  psql "$DATABASE_URL" -v ON_ERROR_STOP=1
+                  -c "$MAINTENANCE_SQL"
+              env:
+                - name: MAINTENANCE_SQL
+                  value: {{ $job.sql | replace ":days_ahead" ($root.Values.maintenance.daysAhead | toString) | quote }}
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } }
+{{- if $root.Values.externalSecrets.enabled }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: maintenance-{{ $db }}-secrets
+spec:
+  refreshInterval: {{ $root.Values.externalSecrets.refreshInterval }}
+  secretStoreRef: { kind: ClusterSecretStore, name: {{ $root.Values.externalSecrets.secretStore }} }
+  target: { name: maintenance-{{ $db }}-secrets, creationPolicy: Owner }
+  data:
+    - secretKey: DATABASE_URL     # postgresql://<owner>:<password>@<host>:5432/<db>?sslmode=verify-full
+      remoteRef: { key: {{ printf "payguard/%s/maintenance" $root.Values.global.environment }}, property: {{ printf "%s_URL" $job.secretPrefix }} }
+{{- end }}
+{{- end }}
+{{- end }}

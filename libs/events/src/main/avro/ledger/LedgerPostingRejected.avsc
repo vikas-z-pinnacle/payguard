@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "LedgerPostingRejected",
+  "namespace": "com.payguard.events.ledger",
+  "doc": "A business rule refused a posting (e.g. merchant frozen). payment-service compensates (ADR-0003). Technical failures are retried, never emitted as this event.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "source_type", "type": "string"},
+    {"name": "source_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "posting_type", "type": "string"},
+    {"name": "reason_code", "type": "string", "doc": "merchant_frozen, currency_not_supported, ..."},
+    {"name": "detail", "type": ["null", "string"], "default": null}
+  ]
+}

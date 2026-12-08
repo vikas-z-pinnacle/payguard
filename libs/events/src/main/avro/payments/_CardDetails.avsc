@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "CardDetails",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Non-sensitive card attributes. PayGuard never holds PAN or CVV (ADR-0013); last4 and BIN are permitted truncation under PCI DSS.",
+  "fields": [
+    {"name": "brand", "type": "string", "doc": "visa, mastercard, amex, rupay, ..."},
+    {"name": "bin", "type": "string", "doc": "First 6-8 digits."},
+    {"name": "last4", "type": "string"},
+    {"name": "country", "type": ["null", "string"], "default": null, "doc": "Issuing country, ISO 3166-1 alpha-2."},
+    {"name": "funding", "type": ["null", "string"], "default": null, "doc": "credit, debit, prepaid."},
+    {"name": "fingerprint", "type": "string", "doc": "Vault-computed keyed hash of the PAN; stable per card."},
+    {"name": "exp_month", "type": ["null", "int"], "default": null, "doc": "Added in Phase 5 (webhook Payment objects). Null only in events produced before it."},
+    {"name": "exp_year", "type": ["null", "int"], "default": null}
+  ]
+}

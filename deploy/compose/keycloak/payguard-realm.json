@@ -1,0 +1,77 @@
+{
+  "realm": "payguard",
+  "enabled": true,
+  "displayName": "PayGuard (local)",
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "roles": {
+    "realm": [
+      { "name": "PLATFORM_ADMIN", "description": "All tenants and configuration (MFA required outside local dev)" },
+      { "name": "OPS_ANALYST", "description": "Read all tenants, decide fraud reviews" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "payguard-dashboard",
+      "name": "PayGuard dashboard (gateway BFF)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "local-dev-client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:8088/login/oauth2/code/payguard"],
+      "webOrigins": ["http://localhost:8088"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://localhost:8088/*" },
+      "protocolMappers": [
+        {
+          "name": "payguard roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "payguard_roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "username": "ops",
+      "email": "ops@payguard.local",
+      "firstName": "Olu",
+      "lastName": "Ops",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "ops", "temporary": false }],
+      "realmRoles": ["PLATFORM_ADMIN"],
+      "requiredActions": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000b1",
+      "username": "merchant",
+      "email": "admin@acme.local",
+      "firstName": "Asha",
+      "lastName": "Admin",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "merchant", "temporary": false }],
+      "realmRoles": [],
+      "requiredActions": []
+    }
+  ]
+}

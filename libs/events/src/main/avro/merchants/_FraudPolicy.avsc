@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "FraudPolicy",
+  "namespace": "com.payguard.events.merchants",
+  "doc": "Per-merchant fraud thresholds and the fallback used when fraud-service is unavailable (ADR-0003).",
+  "fields": [
+    {"name": "fallback_mode", "type": {"type": "enum", "name": "FallbackMode", "symbols": ["UNKNOWN", "THRESHOLD", "ALLOW_ALL", "DECLINE_ALL"], "default": "UNKNOWN"}},
+    {"name": "fallback_threshold_minor", "type": "long", "doc": "THRESHOLD mode: approve unscored payments up to this amount."},
+    {"name": "review_score", "type": "int", "default": 60, "doc": "Scores at or above go to REVIEW."},
+    {"name": "decline_score", "type": "int", "default": 85, "doc": "Scores at or above are DECLINED."}
+  ]
+}

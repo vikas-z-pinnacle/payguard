@@ -1,0 +1,18 @@
+{
+  "type": "record",
+  "name": "AuditEventRecorded",
+  "namespace": "com.payguard.events.audit",
+  "doc": "Security-relevant action (ADR-0013). Topic audit.event.events.v1, key = actor_id. Append-only; archived to WORM storage.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "actor_type", "type": {"type": "enum", "name": "ActorType", "symbols": ["UNKNOWN", "USER", "API_KEY", "SERVICE", "SYSTEM"], "default": "UNKNOWN"}},
+    {"name": "actor_id", "type": "string"},
+    {"name": "action", "type": "string", "doc": "e.g. api_key.created, payout.created, tenant.cross_read, auth.failed."},
+    {"name": "resource_type", "type": ["null", "string"], "default": null},
+    {"name": "resource_id", "type": ["null", "string"], "default": null},
+    {"name": "outcome", "type": {"type": "enum", "name": "AuditOutcome", "symbols": ["UNKNOWN", "SUCCESS", "DENIED", "FAILURE"], "default": "UNKNOWN"}},
+    {"name": "source_ip_hash", "type": ["null", "string"], "default": null},
+    {"name": "user_agent", "type": ["null", "string"], "default": null},
+    {"name": "details", "type": {"type": "map", "values": "string"}, "default": {}}
+  ]
+}

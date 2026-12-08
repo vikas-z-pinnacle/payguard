@@ -1,0 +1,24 @@
+{
+  "type": "record",
+  "name": "PaymentDetails",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Snapshot of the payment after the change. Carried by every payment event so consumers (analytics, webhooks) never need a lookup. Contains no raw PII: only hashes and coarse attributes (ADR-0021).",
+  "fields": [
+    {"name": "payment_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "status", "type": "com.payguard.events.common.PaymentStatus"},
+    {"name": "capture_method", "type": "com.payguard.events.common.CaptureMethod"},
+    {"name": "amount_minor", "type": "long"},
+    {"name": "amount_captured_minor", "type": "long", "default": 0},
+    {"name": "amount_refunded_minor", "type": "long", "default": 0},
+    {"name": "currency", "type": "string"},
+    {"name": "card", "type": "CardDetails"},
+    {"name": "fraud", "type": "FraudSummary"},
+    {"name": "customer_email_hash", "type": ["null", "string"], "default": null, "doc": "Hex HMAC-SHA256 of the normalised email."},
+    {"name": "ip_country", "type": ["null", "string"], "default": null},
+    {"name": "device_type", "type": ["null", "string"], "default": null, "doc": "mobile, desktop, tablet, unknown."},
+    {"name": "billing_country", "type": ["null", "string"], "default": null},
+    {"name": "decline_code", "type": ["null", "string"], "default": null},
+    {"name": "metadata", "type": {"type": "map", "values": "string"}, "default": {}, "doc": "Merchant-supplied key/values (max 20). Validated to contain no card numbers."},
+    {"name": "created_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

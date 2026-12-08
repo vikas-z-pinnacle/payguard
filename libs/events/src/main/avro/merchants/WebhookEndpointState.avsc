@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "WebhookEndpointState",
+  "namespace": "com.payguard.events.merchants",
+  "doc": "Compacted topic merchants.webhook-endpoint.state.v1, key endpoint_id. Deletion = tombstone. The signing secret is never published.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "endpoint_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "merchant_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "url", "type": "string"},
+    {"name": "enabled_events", "type": {"type": "array", "items": "string"}, "doc": "Webhook types, or the single wildcard '*'."},
+    {"name": "status", "type": {"type": "enum", "name": "EndpointStatus", "symbols": ["UNKNOWN", "ENABLED", "DISABLED", "DISABLED_FAILING"], "default": "UNKNOWN"}},
+    {"name": "secret_version", "type": "int", "doc": "Bumped on rotation so notification-service refreshes its cached secret."},
+    {"name": "updated_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "RefundSucceeded",
+  "namespace": "com.payguard.events.payments",
+  "doc": "A refund completed. Keyed by payment_id so it is ordered with the payment events.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "refund_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "refund_amount_minor", "type": "long"},
+    {"name": "reason", "type": ["null", "string"], "default": null}
+  ]
+}

@@ -1,0 +1,74 @@
+# After CI succeeds on main: deploy the same immutable images (git SHA) to staging, run smoke checks,
+# then to production behind a manual approval (GitHub environment protection). Rollback = redeploy a previous SHA.
+name: cd
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write          # OIDC to AWS (no long-lived cloud credentials in GitHub)
+
+concurrency:
+  group: cd-main
+  cancel-in-progress: false  # never interrupt a deploy midway
+
+jobs:
+  staging:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.workflow_run.head_sha }}" }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: azure/setup-helm@v4
+        with: { version: v3.16.4 }
+      - name: Kubeconfig
+        run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}" --region "${{ vars.AWS_REGION }}"
+      - name: Register Avro schemas (BACKWARD compatibility enforced by the registry, ADR-0007)
+        run: ./gradlew --console=plain :libs:common-kafka:registerSchemas -PschemaRegistryUrl="${{ vars.SCHEMA_REGISTRY_URL }}"
+      - name: Deploy
+        run: |
+          helm upgrade --install payguard deploy/helm/payguard -n payguard --create-namespace \
+            -f deploy/helm/payguard/values-staging.yaml \
+            --set image.tag="${{ github.event.workflow_run.head_sha }}" \
+            --atomic --timeout 15m --wait
+      - name: Smoke checks (readiness of every service; signed API probe)
+        env:
+          PAYGUARD_BASE_URL: ${{ vars.STAGING_API_URL }}
+          PAYGUARD_KEY_ID: ${{ secrets.STAGING_SMOKE_KEY_ID }}
+          PAYGUARD_KEY_SECRET: ${{ secrets.STAGING_SMOKE_KEY_SECRET }}
+        run: |
+          kubectl -n payguard rollout status deploy --timeout=5m
+          node tools/loadgen/payguard.mjs balance
+
+  production:
+    needs: staging
+    runs-on: ubuntu-24.04
+    environment: production   # required reviewers + deploy window configured on the environment
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.workflow_run.head_sha }}" }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: azure/setup-helm@v4
+        with: { version: v3.16.4 }
+      - run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}" --region "${{ vars.AWS_REGION }}"
+      - name: Deploy (rolling, maxUnavailable 0; --atomic rolls back on failed readiness)
+        run: |
+          helm upgrade --install payguard deploy/helm/payguard -n payguard \
+            --set image.tag="${{ github.event.workflow_run.head_sha }}" \
+            --atomic --timeout 20m --wait
+      - name: Watch SLO burn for 10 minutes; roll back on a fast burn
+        run: bash tools/release/slo-guard.sh payguard 600

@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PayGuard Field Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: sticky chapter rail on the left (desktop), reading column on the right; rail collapses to a <details> menu on phones. */
+:root{
+  --bg:#f6f8f7; --surface:#ffffff; --sunk:#edf2f0; --fg:#14211d; --muted:#53635d; --line:#d5e0dc;
+  --accent:#0d6b5a; --accent-soft:#dcefe9; --ink-money:#8a5a00; --warn:#b4541a; --bad:#b3261e; --good:#1f7a3f;
+  --code-bg:#eef3f1;
+  --f-display:"Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body:"IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius:8px;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0f1513; --surface:#151d1a; --sunk:#1b2622; --fg:#e3ece8; --muted:#9db0a8; --line:#2a3833;
+  --accent:#5cc7ad; --accent-soft:#183a32; --ink-money:#e3b45c; --warn:#f0965a; --bad:#ff8a80; --good:#7fd69a;
+  --code-bg:#18221f; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#0f1513; --surface:#151d1a; --sunk:#1b2622; --fg:#e3ece8; --muted:#9db0a8; --line:#2a3833;
+  --accent:#5cc7ad; --accent-soft:#183a32; --ink-money:#e3b45c; --warn:#f0965a; --bad:#ff8a80; --good:#7fd69a;
+  --code-bg:#18221f; color-scheme:dark }
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:16px;line-height:1.62;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+a{color:var(--accent);text-underline-offset:2px}
+a:focus-visible, summary:focus-visible, button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+code, kbd, pre{font-family:var(--f-mono);font-size:.88em}
+code{background:var(--code-bg);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--code-bg);padding:14px 16px;border-radius:var(--radius);overflow-x:auto;line-height:1.5;border:1px solid var(--line)}
+pre code{background:none;padding:0}
+h1,h2,h3,h4{font-family:var(--f-display);line-height:1.2;text-wrap:balance;margin:0}
+h1{font-size:clamp(2rem, 4.2vw, 2.9rem);letter-spacing:-.01em}
+h2{font-size:1.65rem;margin-top:.2rem}
+h3{font-size:1.18rem;margin-top:1.6rem}
+h4{font-size:1rem;margin-top:1.1rem}
+p{margin:.7rem 0;max-width:72ch}
+ul,ol{max-width:72ch;padding-left:1.25rem}
+li{margin:.25rem 0}
+.wrap{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:250px minmax(0,1fr);gap:48px;padding-block:28px 80px}
+@media (max-width: 960px){ .wrap{grid-template-columns:minmax(0,1fr);gap:16px} }
+
+/* rail */
+.rail{position:sticky;top:calc(env(safe-area-inset-top, 0px) + 20px);align-self:start;max-height:calc(100vh - 40px);overflow:auto;font-size:.9rem}
+.rail .brand{font-family:var(--f-display);font-weight:700;font-size:1.1rem;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.rail .brand svg{flex:none}
+.rail nav ol{list-style:none;padding:0;margin:0;counter-reset:ch}
+.rail nav li{margin:0}
+.rail nav a{display:block;padding:5px 10px;border-radius:6px;color:var(--muted);text-decoration:none;border-left:2px solid transparent}
+.rail nav a:hover{color:var(--fg);background:var(--sunk)}
+.rail nav a.on{color:var(--fg);border-left-color:var(--accent);background:var(--accent-soft)}
+.rail details summary{display:none}
+@media (max-width: 960px){
+  .rail{position:static;max-height:none;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:10px 12px}
+  .rail details summary{display:block;cursor:pointer;font-weight:600}
+  .rail .brand{display:none}
+}
+
+/* content */
+main{min-width:0}
+header.top{padding-bottom:22px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.eyebrow{font-family:var(--f-mono);font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.lede{font-size:1.12rem;color:var(--muted);max-width:68ch}
+section{padding-top:38px;scroll-margin-top:16px}
+section + section{border-top:1px solid var(--line);margin-top:30px}
+.why{border-left:3px solid var(--accent);background:var(--accent-soft);padding:10px 14px;border-radius:0 var(--radius) var(--radius) 0;margin:14px 0;max-width:76ch}
+.why b:first-child{font-family:var(--f-display);color:var(--accent);margin-right:4px}
+.gave{border-left:3px solid var(--ink-money);background:var(--sunk);padding:10px 14px;border-radius:0 var(--radius) var(--radius) 0;margin:14px 0;max-width:76ch}
+.gave b:first-child{font-family:var(--f-display);color:var(--ink-money);margin-right:4px}
+.tablewrap{overflow-x:auto;margin:14px 0;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{padding:8px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{font-family:var(--f-display);font-weight:600;background:var(--sunk);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td.num, th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.targets{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:18px 0}
+.target{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.target .v{font-family:var(--f-display);font-size:1.45rem;font-weight:700;font-variant-numeric:tabular-nums}
+.target .k{color:var(--muted);font-size:.86rem}
+.pill{display:inline-block;font-family:var(--f-mono);font-size:.72rem;padding:2px 7px;border-radius:999px;border:1px solid currentColor;vertical-align:middle;white-space:nowrap}
+.pill.ok{color:var(--good)} .pill.mid{color:var(--warn)} .pill.no{color:var(--bad)}
+.svc{border:1px solid var(--line);background:var(--surface);border-radius:var(--radius);margin:16px 0;overflow:hidden}
+.svc > summary{list-style:none;cursor:pointer;padding:14px 16px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.svc > summary::-webkit-details-marker{display:none}
+.svc > summary .name{font-family:var(--f-display);font-weight:700;font-size:1.08rem}
+.svc > summary .role{color:var(--muted)}
+.svc > summary::after{content:"Show details";margin-left:auto;font-size:.8rem;color:var(--accent)}
+.svc[open] > summary::after{content:"Hide details"}
+.svc .body{padding:0 16px 16px;border-top:1px solid var(--line)}
+.svc dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 16px;margin:14px 0}
+.svc dt{color:var(--muted);font-size:.86rem;padding-top:2px}
+.svc dd{margin:0;min-width:0}
+@media (max-width: 560px){ .svc dl{grid-template-columns:minmax(0,1fr)} .svc dt{padding-top:8px} }
+.steps{counter-reset:s;list-style:none;padding:0;max-width:80ch}
+.steps > li{counter-increment:s;position:relative;padding:10px 0 10px 46px;border-bottom:1px dashed var(--line)}
+.steps > li::before{content:counter(s);position:absolute;left:0;top:10px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--bg);font-family:var(--f-display);font-weight:700;display:grid;place-items:center;font-size:.9rem}
+.steps .ms{font-family:var(--f-mono);font-size:.8rem;color:var(--ink-money);float:right;margin-left:10px}
+.diagram{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;overflow-x:auto;margin:16px 0}
+.diagram pre.mermaid{background:none;border:0;padding:0;margin:0;text-align:center}
+.tree{font-size:.84rem;line-height:1.55}
+.tree .c{color:var(--muted)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;min-width:0}
+.card h4{margin-top:0}
+.card p{margin:.4rem 0}
+.defect td:first-child{font-weight:500}
+.glossary dt{font-family:var(--f-display);font-weight:600;margin-top:12px}
+.glossary dd{margin:2px 0 0;color:var(--fg);max-width:72ch}
+.small{font-size:.86rem;color:var(--muted)}
+@media (prefers-reduced-motion: no-preference){ html{scroll-behavior:smooth} }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <aside class="rail">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5l8-3z" fill="var(--accent)"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8" stroke="var(--bg)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      PayGuard Field Guide
+    </div>
+    <details id="toc-details" open>
+      <summary>Chapters</summary>
+      <nav aria-label="Chapters">
+        <ol>
+          <li><a href="#big-picture">1. The big picture</a></li>
+          <li><a href="#running">2. What runs, and how to start it</a></li>
+          <li><a href="#architecture">3. Architecture map</a></li>
+          <li><a href="#payment-journey">4. Life of one payment</a></li>
+          <li><a href="#services">5. The nine services</a></li>
+          <li><a href="#data">6. Where data lives</a></li>
+          <li><a href="#patterns">7. Core patterns, and why</a></li>
+          <li><a href="#states">8. Payment state machine</a></li>
+          <li><a href="#security">9. Security model</a></li>
+          <li><a href="#resilience">10. When things break</a></li>
+          <li><a href="#folders">11. Folder structure</a></li>
+          <li><a href="#code-shape">12. Shape of a service's code</a></li>
+          <li><a href="#testing">13. How it is tested</a></li>
+          <li><a href="#delivery">14. Build, deploy, operate</a></li>
+          <li><a href="#lessons">15. Lessons from the build</a></li>
+          <li><a href="#limits">16. Known limitations</a></li>
+          <li><a href="#learn">17. How to study this repo</a></li>
+          <li><a href="#glossary">18. Glossary</a></li>
+        </ol>
+      </nav>
+    </details>
+  </aside>
+
+  <main>
+    <header class="top">
+      <div class="eyebrow">Repository: c:\wamp64\www\payguard · 8 phases complete</div>
+      <h1>PayGuard, explained from the ground up</h1>
+      <p class="lede">A multi-tenant payments platform: merchants create payments over a signed REST API, every payment is fraud-scored in real time, a double-entry ledger books the money, webhooks tell merchants what happened, and a React dashboard shows live and historical analytics. This guide walks through every part that was built and the reason each decision was made.</p>
+    </header>
+
+    <!-- 1 -->
+    <section id="big-picture">
+      <div class="eyebrow">Chapter 1</div>
+      <h2>The big picture</h2>
+      <p>Think of PayGuard as the system a payment company (like Stripe or Razorpay) runs between a merchant's checkout and the card networks. A shopper pays on a merchant's website; the merchant's server calls PayGuard; PayGuard decides whether the payment looks fraudulent, asks the acquirer (the bank side) to authorize it, records the money movement, and notifies the merchant.</p>
+      <p>The brief set hard targets. Every major design decision traces back to one of these numbers:</p>
+      <div class="targets">
+        <div class="target"><div class="v">5,000/s</div><div class="k">payment requests at peak (50M per day)</div></div>
+        <div class="target"><div class="v">99.95%</div><div class="k">payment API availability (about 22 minutes of downtime a month)</div></div>
+        <div class="target"><div class="v">&lt; 300 ms</div><div class="k">p99 payment creation</div></div>
+        <div class="target"><div class="v">&lt; 100 ms</div><div class="k">p99 fraud decision</div></div>
+        <div class="target"><div class="v">&lt; 2 s</div><div class="k">analytics queries over 1B+ rows</div></div>
+        <div class="target"><div class="v">0 / 0</div><div class="k">lost payments / duplicate charges</div></div>
+      </div>
+      <div class="why"><b>Why it matters:</b> "zero lost payments" is why there is a transactional outbox; "zero duplicate charges" is why idempotency is enforced by a database constraint and not just Redis; "&lt; 100 ms fraud" is why velocity counters live in Redis with a 40 ms deadline; "1B rows in &lt; 2 s" is why analytics lives in ClickHouse, not Postgres.</div>
+      <h3>The stack in one line each</h3>
+      <div class="tablewrap"><table>
+        <tr><th>Technology</th><th>Used for</th><th>Why this and not something else</th></tr>
+        <tr><td>Java 21 + Spring Boot 3</td><td>All 8 backend services</td><td>Mandated; virtual threads give cheap blocking I/O, so code stays simple (no reactive chains) while handling thousands of concurrent requests.</td></tr>
+        <tr><td>PostgreSQL 17</td><td>System of record (one database per service)</td><td>ACID transactions, row-level security for tenant isolation, logical replication for CDC.</td></tr>
+        <tr><td>Apache Kafka (KRaft)</td><td>Events between services</td><td>Durable, replayable, ordered per key. Services react to each other without calling each other.</td></tr>
+        <tr><td>Confluent Schema Registry + Avro</td><td>Event schemas</td><td>Compact binary events with enforced compatibility, so a producer can't break consumers.</td></tr>
+        <tr><td>Debezium (Kafka Connect)</td><td>Publishing the outbox to Kafka</td><td>Reads committed rows from the Postgres write-ahead log: no polling load, no dual writes.</td></tr>
+        <tr><td>Redis 7.4 (two clusters)</td><td>Idempotency, rate limits, nonces, fraud velocity, sessions</td><td>Sub-millisecond atomic operations via Lua scripts.</td></tr>
+        <tr><td>ClickHouse 25.8</td><td>Analytics (read model)</td><td>Columnar storage scans billions of rows in seconds; materialized views pre-aggregate dashboards.</td></tr>
+        <tr><td>Keycloak 26</td><td>Dashboard sign-in (OIDC)</td><td>Standard identity provider; stands in for a corporate SSO.</td></tr>
+        <tr><td>React 18 + TypeScript</td><td>Merchant and ops dashboard</td><td>Mandated; TanStack Query for server state, ECharts for large charts.</td></tr>
+        <tr><td>Docker Compose / Helm</td><td>Local stack / Kubernetes</td><td>One command locally; one chart for production.</td></tr>
+      </table></div>
+    </section>
+
+    <!-- 2 -->
+    <section id="running">
+      <div class="eyebrow">Chapter 2</div>
+      <h2>What runs, and how to start it</h2>
+      <pre><code>cd c:\wamp64\www\payguard
+tools/stack.sh up          # generates dev keys, builds jars and images, starts 19 containers, waits until ready
+tools/stack.sh seed 500    # demo data through the real flows: onboarding, API key, then 500 signed payments
+# open http://localhost:8088  →  sign in as merchant / merchant  or  ops / ops
+tools/stack.sh status      # container list
+tools/stack.sh logs payment-service
+tools/stack.sh down        # stop and DELETE all data</code></pre>
+      <p>Only two ports are published to your machine: <code>8088</code> (the dashboard and API, through nginx) and <code>8180</code> (Keycloak's sign-in page). Everything else talks on the private Docker network, exactly as it would inside Kubernetes.</p>
+      <h3>The 19 containers</h3>
+      <div class="tablewrap"><table>
+        <tr><th>Container</th><th>Image</th><th>What it does</th><th class="num">Memory</th></tr>
+        <tr><td colspan="4"><b>Infrastructure</b></td></tr>
+        <tr><td><code>postgres</code></td><td>postgres:17-alpine</td><td>One server hosting four databases: payments, ledger, merchants, notifications. Runs with <code>wal_level=logical</code> so Debezium can read it.</td><td class="num">384 MB</td></tr>
+        <tr><td><code>redis-core</code></td><td>redis:7.4-alpine</td><td>Idempotency keys, rate-limit buckets, nonces, dashboard sessions, SSE stream counts. <code>noeviction</code>: data here must not silently disappear.</td><td class="num">128 MB</td></tr>
+        <tr><td><code>redis-fraud</code></td><td>redis:7.4-alpine</td><td>Fraud velocity counters only. <code>allkeys-lru</code>: losing old counters is acceptable.</td><td class="num">128 MB</td></tr>
+        <tr><td><code>kafka</code></td><td>apache/kafka:3.9.1</td><td>Event backbone, KRaft mode (no ZooKeeper).</td><td class="num">640 MB</td></tr>
+        <tr><td><code>topics-init</code></td><td>apache/kafka:3.9.1</td><td>One-shot job: creates every topic and its dead-letter topic, then exits.</td><td class="num">—</td></tr>
+        <tr><td><code>schema-registry</code></td><td>cp-schema-registry:7.9.2</td><td>Stores Avro schemas, hands out schema ids, enforces compatibility.</td><td class="num">448 MB</td></tr>
+        <tr><td><code>connect</code></td><td>debezium/connect:3.0.8</td><td>Runs the three outbox connectors (payments, ledger, merchants).</td><td class="num">640 MB</td></tr>
+        <tr><td><code>connect-init</code></td><td>debezium/connect:3.0.8</td><td>One-shot job: registers the connectors and waits until they are RUNNING.</td><td class="num">—</td></tr>
+        <tr><td><code>clickhouse</code></td><td>clickhouse-server:25.8</td><td>Analytics database with the production migrations and roles.</td><td class="num">900 MB</td></tr>
+        <tr><td><code>keycloak</code></td><td>keycloak:26.1.4</td><td>Identity provider, realm imported from <code>deploy/compose/keycloak</code>. Port 8180.</td><td class="num">768 MB</td></tr>
+        <tr><td colspan="4"><b>PayGuard services</b> (all listen on 8080 inside the network)</td></tr>
+        <tr><td><code>api-gateway</code></td><td>payguard/api-gateway</td><td>The front door: merchant API auth, dashboard sessions, routing, rate limits.</td><td class="num">400 MB</td></tr>
+        <tr><td><code>payment-service</code></td><td>payguard/payment-service</td><td>Payment, refund and payout lifecycle.</td><td class="num">400 MB</td></tr>
+        <tr><td><code>fraud-service</code></td><td>payguard/fraud-service</td><td>Real-time risk scoring.</td><td class="num">400 MB</td></tr>
+        <tr><td><code>ledger-service</code></td><td>payguard/ledger-service</td><td>Double-entry bookkeeping, balances, payout reservations.</td><td class="num">400 MB</td></tr>
+        <tr><td><code>merchant-service</code></td><td>payguard/merchant-service</td><td>Merchants, API keys, webhook endpoints, bank accounts.</td><td class="num">400 MB</td></tr>
+        <tr><td><code>notification-service</code></td><td>payguard/notification-service</td><td>Signed webhook delivery with retries.</td><td class="num">400 MB</td></tr>
+        <tr><td><code>analytics-ingestor</code></td><td>payguard/analytics-ingestor</td><td>Kafka → ClickHouse in batches.</td><td class="num">400 MB</td></tr>
+        <tr><td><code>analytics-api</code></td><td>payguard/analytics-api</td><td>Dashboard queries over ClickHouse and the live feed (SSE).</td><td class="num">400 MB</td></tr>
+        <tr><td><code>dashboard</code></td><td>payguard/dashboard-web</td><td>nginx serving the React build and proxying API paths to the gateway. Port 8088 → 8080.</td><td class="num">64 MB</td></tr>
+      </table></div>
+      <div class="why"><b>Why a full stack locally:</b> nothing is mocked, so the browser test and chaos scenarios exercise the same Debezium, Kafka, Keycloak and ClickHouse paths production uses. That is how eleven defects were found that no unit test could see (chapter 15).</div>
+    </section>
+
+    <!-- 3 -->
+    <section id="architecture">
+      <div class="eyebrow">Chapter 3</div>
+      <h2>Architecture map</h2>
+      <p>Solid arrows are synchronous HTTP calls made while someone waits. Dotted arrows are asynchronous: events flowing through Kafka after the fact.</p>
+      <div class="diagram"><pre class="mermaid">
+flowchart LR
+  M["Merchant server"] -- "HMAC-signed REST" --> NG["nginx (dashboard)"]
+  U["Browser (dashboard user)"] -- "HTTPS + session cookie" --> NG
+  NG --> GW["api-gateway"]
+  GW -- "OIDC sign-in" --> KC["Keycloak"]
+  GW --> PAY["payment-service"]
+  GW --> MER["merchant-service"]
+  GW --> AAPI["analytics-api"]
+  GW --> LEDAPI["ledger-service (balance)"]
+  GW --> NOTAPI["notification-service (delivery log)"]
+  PAY -- "score, 150 ms budget" --> FR["fraud-service"]
+  PAY -- "authorize" --> ACQ["Acquirer (simulator)"]
+  PAY -- "payout reservation" --> LEDAPI
+  FR --> RF[("redis-fraud")]
+  GW --> RC[("redis-core")]
+  PAY --> RC
+  PAY --> PDB[("payments DB")]
+  MER --> MDB[("merchants DB")]
+  PDB -. "outbox → Debezium" .-> K{{"Kafka + Schema Registry"}}
+  MDB -. "outbox → Debezium" .-> K
+  K -. "payment events" .-> LED["ledger-service"]
+  LED --> LDB[("ledger DB")]
+  LDB -. "outbox → Debezium" .-> K
+  K -. "events" .-> NOT["notification-service"]
+  NOT -- "signed webhooks" --> M
+  K -. "events" .-> ING["analytics-ingestor"]
+  ING --> CH[("ClickHouse")]
+  AAPI --> CH
+  K -. "live feed" .-> AAPI
+  FR -. "decisions" .-> K
+</pre></div>
+      <h3>Three ideas hold this picture together</h3>
+      <div class="grid2">
+        <div class="card"><h4>Each service owns its data</h4><p>No service reads another service's database. If payment-service needs a merchant's fraud thresholds, merchant-service publishes them as an event and payment-service keeps its own copy (a projection). Coupling happens only through APIs and events, which are versioned contracts.</p></div>
+        <div class="card"><h4>Synchronous only on the decision path</h4><p>Creating a payment calls fraud-service and the acquirer synchronously, because the merchant needs an answer now. Everything that can happen later (ledger, webhooks, analytics) happens by events, so a slow ledger never slows a checkout.</p></div>
+        <div class="card"><h4>Writes and reads are separate</h4><p>Postgres holds the truth in small transactional rows. ClickHouse holds a copy shaped for big scans. Dashboards never put load on the payment database (this is CQRS).</p></div>
+      </div>
+    </section>
+
+    <!-- 4 -->
+    <section id="payment-journey">
+      <div class="eyebrow">Chapter 4</div>
+      <h2>Life of one payment</h2>
+      <p>Follow <code>POST /v1/payments</code> from a merchant's server to the dashboard. The right-hand numbers are the p99 latency budget from <code>docs/03-architecture.md</code>; together they sum to 273 ms against the 300 ms target.</p>
+      <ol class="steps">
+        <li><span class="ms">10 ms</span><b>nginx → api-gateway.</b> The merchant signs the request: <code>Authorization: PG1-HMAC-SHA256 keyId=…, ts=…, nonce=…, sig=…</code>. The signature covers method, path, sorted query, timestamp, nonce and a SHA-256 of the body.</li>
+        <li><span class="ms">10 ms</span><b>Gateway checks.</b> Looks up the key (cached), recomputes the HMAC, rejects timestamps more than 300 s off, rejects a reused nonce (Redis), applies the token-bucket rate limit (Redis Lua). Then it mints a 60-second internal JWT (ES256) describing the caller and forwards the request.</li>
+        <li><span class="ms">8 ms</span><b>payment-service validates.</b> Verifies the internal JWT, checks the card metadata's signature (the PCI vault's ES256 JWS: PayGuard never sees a card number), and claims the <code>Idempotency-Key</code> in Redis.</li>
+        <li><span class="ms">100 ms</span><b>Fraud score.</b> Calls fraud-service with hashed shopper identifiers. Fraud-service runs four velocity lookups in parallel against redis-fraud (40 ms deadline), applies 9 rules plus a model, and answers APPROVE, REVIEW or DECLINE. If it doesn't answer within 150 ms, the merchant's <b>fallback policy</b> decides instead.</li>
+        <li><span class="ms">10 ms</span><b>Write-ahead commit.</b> The payment row is committed as <code>AUTHORIZING</code> before calling the acquirer. If the process dies now, a recovery job finds the row and asks the acquirer what happened. A DECLINE skips the acquirer entirely.</li>
+        <li><span class="ms">120 ms</span><b>Acquirer.</b> The simulator authorizes (and captures, for automatic capture). Real acquirer time is excluded from the SLO because PayGuard doesn't control it.</li>
+        <li><span class="ms">10 ms</span><b>Final commit.</b> Status becomes <code>CAPTURED</code>, and in the <b>same transaction</b> an event row is written to the <code>outbox</code> table. Both commit together or not at all.</li>
+        <li><span class="ms">5 ms</span><b>Response.</b> The merchant gets <code>201</code> with the payment, including <code>risk.unscored</code> if the fallback decided.</li>
+        <li><b>After the response (asynchronous):</b> Debezium reads the outbox row from the WAL and publishes <code>PaymentCaptured</code> to <code>payments.payment.events.v1</code>. Then, independently and in parallel:
+          <ul>
+            <li>ledger-service books it: debit acquirer receivable, credit merchant pending and platform fees;</li>
+            <li>notification-service sends a signed <code>payment.captured</code> webhook to each subscribed endpoint;</li>
+            <li>analytics-ingestor writes it to ClickHouse, and the dashboard's Overview tile counts it;</li>
+            <li>analytics-api pushes it to anyone watching the live feed.</li>
+          </ul>
+        </li>
+      </ol>
+      <div class="why"><b>Why the write-ahead row:</b> the dangerous moment is "the acquirer charged the card but we crashed before recording it". Writing <code>AUTHORIZING</code> first means a crash leaves evidence, and the recovery job resolves it. Chaos scenario <code>crash</code> kills payment-service mid-traffic and checks nothing stays stuck.</div>
+    </section>
+
+    <!-- 5 -->
+    <section id="services">
+      <div class="eyebrow">Chapter 5</div>
+      <h2>The nine services</h2>
+      <p>Each card opens to show what the service owns, what it talks to, the files to read first, and why it is a separate service. Paths are relative to <code>services/&lt;name&gt;/src/main/java/com/payguard/…</code>.</p>
+
+      <details class="svc" open><summary><span class="name">api-gateway</span><span class="role">front door for merchants and dashboard users</span></summary><div class="body"><dl>
+        <dt>Responsibilities</dt><dd>Merchant API authentication (HMAC, nonce, timestamp), rate limiting (Redis token bucket), load shedding (per-upstream concurrency limit), routing, minting short-lived internal JWTs. Also the dashboard's BFF: OIDC sign-in with Keycloak using PKCE, server-side sessions in Redis, CSRF protection.</dd>
+        <dt>Talks to</dt><dd>Keycloak, merchant-service (key lookup), every upstream service, redis-core. Consumes <code>merchants.merchant.state.v1</code> to learn about revoked keys within seconds.</dd>
+        <dt>Key files</dt><dd><code>edge/GatewayController.java</code> (request pipeline), <code>api/HmacSignature.java</code>, <code>api/RedisGuards.java</code> (nonce + rate limit), <code>edge/InternalTokenMinter.java</code>, <code>edge/LoadShedder.java</code>, <code>bff/SecurityConfig.java</code> (OIDC + PKCE + CSRF), <code>routing/RouteTable.java</code>.</dd>
+        <dt>Why separate</dt><dd>Security concerns live in one audited place; internal services trust only the gateway's JWT, never raw merchant credentials. It also scales independently because every request passes through it.</dd>
+      </dl></div></details>
+
+      <details class="svc"><summary><span class="name">payment-service</span><span class="role">payment, refund and payout lifecycle</span></summary><div class="body"><dl>
+        <dt>Responsibilities</dt><dd>The payment state machine, idempotency, fraud call with fallback policy, acquirer calls, write-ahead and recovery, refunds, payouts (reserved synchronously against the ledger), the ops review queue, compensation when the ledger rejects a capture.</dd>
+        <dt>Owns</dt><dd>Database <code>payments</code>: <code>payments</code>, <code>idempotency_keys</code>, <code>payment_status_history</code>, <code>refunds</code>, <code>payouts</code>, <code>merchant_config</code> (projection), <code>processed_events</code>, <code>outbox</code>.</dd>
+        <dt>Talks to</dt><dd>fraud-service, acquirer simulator, ledger-service (reservations), merchant-service (bank accounts), redis-core. Publishes <code>payments.payment.events.v1</code> and <code>payments.payout.events.v1</code>; consumes merchant state and ledger rejections.</dd>
+        <dt>Key files</dt><dd><code>application/CreatePaymentService.java</code> (the whole create flow), <code>domain/Payment.java</code> (state transitions), <code>domain/FallbackPolicy.java</code>, <code>application/PaymentOperations.java</code> (capture, refund, recovery), <code>adapter/out/http/FraudClient.java</code>, <code>adapter/out/redis/RedisIdempotencyCache.java</code>.</dd>
+        <dt>Why separate</dt><dd>It is the money path with the strictest latency and availability targets. Refunds and payouts stay inside it (not separate services) because they share the payment aggregate's invariants, such as "never refund more than was captured" (ADR-0002).</dd>
+      </dl></div></details>
+
+      <details class="svc"><summary><span class="name">fraud-service</span><span class="role">real-time risk scoring</span></summary><div class="body"><dl>
+        <dt>Responsibilities</dt><dd>Velocity features from Redis (sliding windows per card, IP, device, email via one Lua script each), 9 rules, a pluggable model (logistic reference model), a decision against the merchant's thresholds. Publishes every decision with its features for analytics and future model training.</dd>
+        <dt>Rules</dt><dd>cards per IP in 10 min · card attempts in 60 min · IPs per card in 24 h · cards per device in 24 h · cards per email in 24 h · IP-country mismatch · billing-country mismatch · prepaid card with high amount · new card with high amount. Final score = the higher of rules and model, so the model can only raise risk, and every point has a stated reason.</dd>
+        <dt>Owns</dt><dd>No database. Only velocity counters in redis-fraud (allowed to be lost).</dd>
+        <dt>Key files</dt><dd><code>domain/RiskEngine.java</code>, <code>domain/Rules.java</code>, <code>adapter/out/redis/RedisVelocityStore.java</code> + <code>contracts/redis/lua/velocity.lua</code>, <code>Warmup.java</code>, <code>adapter/out/kafka/KafkaDecisionPublisher.java</code>.</dd>
+        <dt>Why separate</dt><dd>CPU-bound scoring scales differently from payment I/O; models change often and deploy on their own schedule; its Redis has a different failure policy (degrade, don't fail).</dd>
+      </dl></div></details>
+
+      <details class="svc"><summary><span class="name">ledger-service</span><span class="role">double-entry ledger and balances</span></summary><div class="body"><dl>
+        <dt>Responsibilities</dt><dd>Turns payment events into journal entries where debits always equal credits; keeps balances; reserves funds for payouts with a row lock so two concurrent payouts can't overspend; daily settlement moves pending → available.</dd>
+        <dt>Owns</dt><dd>Database <code>ledger</code>: <code>ledger_accounts</code>, <code>journal_entries</code>, <code>journal_lines</code>, <code>account_balances</code>, <code>balance_snapshots</code>, <code>payout_reservations</code>, <code>ledger_day_digests</code>, <code>outbox</code>. Triggers reject any UPDATE or DELETE and any unbalanced entry.</dd>
+        <dt>Talks to</dt><dd>Consumes <code>payments.payment.events.v1</code> (batch listener) and merchant state; publishes <code>ledger.posting.events.v1</code>; serves <code>/v1/balance</code> and internal reservation APIs.</dd>
+        <dt>Key files</dt><dd><code>domain/PostingRules.java</code> (which accounts each event touches), <code>application/PostingService.java</code>, <code>application/ReservationService.java</code>, <code>application/SettlementService.java</code>, <code>db/migration/V1__ledger_schema.sql</code> (the triggers).</dd>
+        <dt>Why separate</dt><dd>Accounting has its own consistency model (append-only, event-sourced) and its own auditors. It is the only place event sourcing is used, because only money history needs perfect replay (ADR-0010).</dd>
+      </dl></div></details>
+
+      <details class="svc"><summary><span class="name">merchant-service</span><span class="role">merchants, API keys, webhook endpoints</span></summary><div class="body"><dl>
+        <dt>Responsibilities</dt><dd>Onboarding (by platform ops), settings with optimistic locking (If-Match), API keys and webhook signing secrets (sealed with envelope encryption, AWS KMS in production), bank accounts, merchant status (active, suspended, frozen, closed). Publishes the latest merchant state as a compacted topic.</dd>
+        <dt>Owns</dt><dd>Database <code>merchants</code>: <code>merchants</code>, <code>merchant_members</code>, <code>api_keys</code>, <code>webhook_endpoints</code>, <code>bank_accounts</code>, <code>outbox</code>.</dd>
+        <dt>Key files</dt><dd><code>application/MerchantService.java</code>, <code>application/CredentialService.java</code>, <code>adapter/out/crypto/KmsKeyring.java</code> and <code>LocalKeyring.java</code>, <code>domain/WebhookEndpoints.java</code> (SSRF-safe URL rules), <code>adapter/in/web/AdminApi.java</code>.</dd>
+        <dt>Why separate</dt><dd>It holds secrets, so it has the tightest IAM (only it may call KMS). Its data changes rarely and everyone else reads it through events.</dd>
+      </dl></div></details>
+
+      <details class="svc"><summary><span class="name">notification-service</span><span class="role">webhooks to merchants</span></summary><div class="body"><dl>
+        <dt>Responsibilities</dt><dd>Fans each event out to subscribed endpoints, signs the body (<code>PayGuard-Signature: t=…,v1=…</code>, two signatures during a secret rotation), delivers with retries (1 min, 5 min, 30 min, 2 h, 6 h, 12 h, 24 h, ±10% jitter, stop at 72 h), per-endpoint circuit breaker and concurrency cap, SSRF-safe egress. Lets merchants see and resend deliveries.</dd>
+        <dt>Owns</dt><dd>Database <code>notifications</code>: <code>endpoint_projection</code>, <code>webhook_events</code>, <code>webhook_deliveries</code>, <code>webhook_attempts</code>, <code>endpoint_health</code>.</dd>
+        <dt>Key files</dt><dd><code>domain/DeliveryRules.java</code>, <code>application/Dispatcher.java</code> (claims due rows with <code>FOR UPDATE SKIP LOCKED</code>), <code>domain/EgressPolicy.java</code>, <code>BacklogMetrics.java</code>.</dd>
+        <dt>Why the retry schedule is in a database, not Kafka</dt><dd>It needs pause, disable, manual resend and "next attempt at" visibility per endpoint. Seven long-delay retry topics would give none of that (ADR-0006).</dd>
+      </dl></div></details>
+
+      <details class="svc"><summary><span class="name">analytics-ingestor</span><span class="role">Kafka → ClickHouse</span></summary><div class="body"><dl>
+        <dt>Responsibilities</dt><dd>Reads payment, fraud, ledger and webhook-delivery events, maps them to rows and inserts large blocks into ClickHouse. Pauses (back-pressure) when ClickHouse is down instead of losing data.</dd>
+        <dt>Replay safety</dt><dd>Before inserting a block, it records its intent in the Kafka offset metadata; ClickHouse insert-deduplication tokens make a retried block a no-op. So a crash right after an insert never double-counts, in facts or rollups (ADR-0025).</dd>
+        <dt>Key files</dt><dd><code>application/IngestLoop.java</code>, <code>domain/IngestTopic.java</code> (row mapping), <code>adapter/out/ClickHouseRowSink.java</code>.</dd>
+        <dt>Why an external ingestor</dt><dd>ClickHouse's Kafka engine was rejected: Avro decoding, dead-letters and exactly-once-per-block are easier to control and test in our own code (ADR-0011).</dd>
+      </dl></div></details>
+
+      <details class="svc"><summary><span class="name">analytics-api</span><span class="role">dashboard queries and live feed</span></summary><div class="body"><dl>
+        <dt>Responsibilities</dt><dd>Summary, time series, breakdowns (country, brand, device, decline reason), transaction search with keyset paging, fraud alerts. Live feed over Server-Sent Events, at most 3 streams per user (Redis Lua). Every query is scoped to the caller's merchant; ops queries are audited.</dd>
+        <dt>Key files</dt><dd><code>application/AnalyticsService.java</code>, <code>adapter/out/clickhouse/ClickHouseAnalyticsStore.java</code>, <code>application/LiveHub.java</code>, <code>adapter/out/RedisStreamLimiter.java</code>.</dd>
+        <dt>Why SSE and not WebSockets</dt><dd>The feed is one-way (server → browser), goes through ordinary HTTP proxies and reconnects automatically (ADR-0012).</dd>
+      </dl></div></details>
+
+      <details class="svc"><summary><span class="name">dashboard-web</span><span class="role">React 18 merchant and ops dashboard</span></summary><div class="body"><dl>
+        <dt>Pages</dt><dd>Overview (KPI tiles, volume and approval chart, breakdowns, fraud alerts), Live feed, Transactions (virtualized table), Reviews (ops queue), Developers (API keys, webhooks, delivery log), Settings.</dd>
+        <dt>Key files</dt><dd><code>src/shared/api/client.ts</code> (CSRF, RFC 7807 errors), <code>src/features/*</code>, <code>src/shared/charts/EChart.tsx</code>, <code>src/features/live-feed/useLiveFeed.ts</code>.</dd>
+        <dt>Why a BFF</dt><dd>The browser never holds tokens: the gateway keeps the session server-side and gives the browser only an HttpOnly, SameSite=Strict cookie. That removes token theft by XSS as a class of attack.</dd>
+      </dl></div></details>
+    </section>
+
+    <!-- 6 -->
+    <section id="data">
+      <div class="eyebrow">Chapter 6</div>
+      <h2>Where data lives</h2>
+      <h3>PostgreSQL: the truth</h3>
+      <p>Four databases (payments, ledger, merchants, notifications) on one server locally, separate clusters in production. Shared helpers come from <code>libs/common-db/…/V0_1__uuidv7_partitioning_and_tenancy.sql</code>:</p>
+      <ul>
+        <li><b>UUIDv7 ids.</b> Time-ordered ids, so tables can be range-partitioned by id into daily partitions. Old partitions are dropped in one cheap operation (outbox after 7 days).</li>
+        <li><b>Deterministic ids.</b> <code>uuidv7_derived(source, kind)</code> turns "this event, this posting type" into a fixed id, so a replayed event hits a primary-key conflict instead of creating a duplicate.</li>
+        <li><b>Row-level security.</b> Each request binds the merchant id to the connection (<code>TenantSession</code>); the database itself hides other merchants' rows. The app role cannot bypass it.</li>
+        <li><b>Migrations</b> with Flyway, run by an owner role; the app runs as a less privileged role.</li>
+      </ul>
+      <h3>Redis: fast, small, disposable state</h3>
+      <div class="tablewrap"><table>
+        <tr><th>Key</th><th>Cluster</th><th>Purpose</th><th>If Redis is down</th></tr>
+        <tr><td><code>idem:{merchant}:key</code></td><td>core</td><td>Idempotency claim (fast path)</td><td>Fall back to the Postgres unique constraint</td></tr>
+        <tr><td><code>rl:{api_key}:route</code></td><td>core</td><td>Token bucket (<code>token_bucket.lua</code>)</td><td>Per-pod approximate limit</td></tr>
+        <tr><td><code>nonce:{api_key}:nonce</code></td><td>core</td><td>Replay protection</td><td>Skipped; the 300 s timestamp window remains</td></tr>
+        <tr><td><code>spring:session:…</code></td><td>core</td><td>Dashboard sessions</td><td>Users sign in again</td></tr>
+        <tr><td><code>sse:{user}:streams</code></td><td>core</td><td>Live-feed stream limit</td><td>Limit not enforced</td></tr>
+        <tr><td><code>fv:{card:…}:h</code>, <code>:d</code></td><td>fraud</td><td>Velocity windows (<code>velocity.lua</code>)</td><td>Degraded scoring (rules without velocity), alerted</td></tr>
+      </table></div>
+      <div class="why"><b>Why two Redis clusters:</b> fraud counters can grow without bound and may be evicted; idempotency and rate-limit data must never be evicted. Separating them means fraud memory growth can't break idempotency (ADR-0008).</div>
+      <p class="small">Note: <code>docs/08-redis-key-catalog.md</code> also lists <code>cache:*</code> and <code>lock:job:*</code> keys. The code ended up using in-process caches and lock-free jobs instead; ADR-0029 records this.</p>
+      <h3>Kafka topics</h3>
+      <div class="tablewrap"><table>
+        <tr><th>Topic</th><th>Key</th><th>Producer</th><th>Consumers</th></tr>
+        <tr><td><code>payments.payment.events.v1</code></td><td>payment_id</td><td>payment-service (outbox)</td><td>ledger, notification, ingestor, analytics-api</td></tr>
+        <tr><td><code>payments.payout.events.v1</code></td><td>merchant_id</td><td>payment-service (outbox)</td><td>ledger, notification</td></tr>
+        <tr><td><code>ledger.posting.events.v1</code></td><td>source_id</td><td>ledger-service (outbox)</td><td>payment-service (rejections), ingestor</td></tr>
+        <tr><td><code>fraud.decision.events.v1</code></td><td>payment_id</td><td>fraud-service (direct, best effort)</td><td>ingestor, analytics-api</td></tr>
+        <tr><td><code>merchants.merchant.state.v1</code> <span class="pill ok">compacted</span></td><td>merchant_id</td><td>merchant-service (outbox)</td><td>gateway, payment, fraud, notification, ledger</td></tr>
+        <tr><td><code>merchants.webhook-endpoint.state.v1</code> <span class="pill ok">compacted</span></td><td>endpoint_id</td><td>merchant-service (outbox)</td><td>notification</td></tr>
+        <tr><td><code>notifications.webhook-delivery.events.v1</code></td><td>merchant_id</td><td>notification-service</td><td>ingestor</td></tr>
+        <tr><td><code>audit.event.events.v1</code></td><td>actor_id</td><td>merchant-service (outbox)</td><td>audit archive</td></tr>
+        <tr><td><code>cdc.heartbeat.v1</code> <span class="pill ok">compacted</span></td><td>fixed</td><td>each Debezium connector</td><td>none (keeps replication slots moving)</td></tr>
+      </table></div>
+      <p>Each processing topic also has a <code>.dlt</code> (dead-letter topic) for records a consumer couldn't process after retries. "Compacted" means Kafka keeps only the latest record per key: perfect for "current state of merchant X".</p>
+      <div class="why"><b>Why payment events are keyed by payment_id:</b> all events for one payment land on one partition, so consumers see them in order (authorized before captured), while different payments spread evenly over partitions for throughput.</div>
+      <h3>ClickHouse: the read model</h3>
+      <ul>
+        <li><b>Fact tables:</b> <code>payment_events</code>, <code>fraud_decisions</code>, <code>ledger_lines</code>, <code>webhook_deliveries</code>, plus <code>payments_latest</code> (latest state per payment).</li>
+        <li><b>Rollups:</b> <code>merchant_minute_stats</code>, <code>merchant_hour_stats</code>, <code>platform_minute_stats</code>, <code>platform_hour_stats</code>, kept up to date by materialized views at insert time. A 30-day dashboard reads hourly rollups, not raw events.</li>
+        <li><b>Row policies</b> isolate merchants inside ClickHouse too, and fail closed (no merchant setting means no rows).</li>
+        <li><b>Migrations:</b> <code>analytics/clickhouse/migrations/V001–V004</code>.</li>
+      </ul>
+    </section>
+
+    <!-- 7 -->
+    <section id="patterns">
+      <div class="eyebrow">Chapter 7</div>
+      <h2>Core patterns, and why each one is here</h2>
+
+      <h3>Transactional outbox + CDC (Debezium)</h3>
+      <p><b>Problem:</b> "update the database, then publish to Kafka" is two writes. If the process dies between them, either the event is lost or (with the order reversed) an event describes something that never committed.</p>
+      <p><b>Solution:</b> write the event as a row in an <code>outbox</code> table inside the same transaction as the state change. Debezium reads committed rows from the Postgres WAL and publishes them. Event bytes are already Avro (serialized by <code>libs/common-kafka/AvroPayloads</code>), and Debezium passes them through unchanged.</p>
+      <div class="gave"><b>Gave up:</b> operational simplicity. Debezium has subtle behaviors that the build had to solve: heartbeats (chapter 15), readiness gating on schema ids, and replication slot monitoring.</div>
+
+      <h3>Idempotency at four layers</h3>
+      <p>The merchant sends an <code>Idempotency-Key</code> with every POST. Redis gives a fast first claim (Lua: claim, complete, release). The <b>guarantee</b> is a Postgres unique constraint on (merchant, key), so a Redis outage or race can't create a second payment. Consumers are idempotent via deterministic ids; the acquirer call reuses the same reference on recovery.</p>
+      <div class="why"><b>Proof:</b> a test fires 8 identical requests concurrently and asserts exactly 1 payment exists; chaos scenario <code>redis</code> stops Redis and checks 10/10 payments still succeed.</div>
+
+      <h3>Saga, hybrid style</h3>
+      <p>The decision path (fraud → write-ahead → acquirer) is <b>orchestrated</b> by payment-service, because the merchant is waiting and the order is strict. Reactions (ledger, webhooks, analytics) are <b>choreographed</b> by events. The compensation is explicit: if the ledger rejects a capture (merchant frozen), it publishes <code>LedgerPostingRejected</code>, and payment-service refunds at the acquirer and marks the payment <code>REVERSED</code> (ADR-0003).</p>
+
+      <h3>Double-entry, event-sourced ledger</h3>
+      <p>Every money movement is a journal entry with lines that sum to zero (debits = credits). A capture of ₹42.00 touches three accounts: debit <code>platform_acquirer_receivable</code>, credit <code>merchant_pending</code> (amount minus fee) and <code>platform_fees_revenue</code>. Rows are never edited; corrections are new entries. Balances are derived, so history can always be replayed and audited.</p>
+
+      <h3>CQRS</h3>
+      <p>The write side (Postgres, small rows, transactions) and the read side (ClickHouse, wide columns, aggregates) are different databases with different shapes. analytics-api only reads ClickHouse.</p>
+
+      <h3>Fallback policy (graceful degradation)</h3>
+      <p>If fraud-service is down or slow, payments still flow: each merchant chooses <code>THRESHOLD</code> (approve up to a limit), <code>ALLOW_ALL</code> or <code>DECLINE_ALL</code>. Such payments carry <code>risk.unscored = true</code> and can be reviewed later.</p>
+      <div class="gave"><b>Gave up:</b> perfect fraud coverage during outages, in exchange for not losing all revenue whenever fraud-service has a bad minute.</div>
+
+      <h3>Resilience4j: timeouts, breaker, no retry on the critical path</h3>
+      <p>The fraud call has a hard 150 ms timeout and a circuit breaker, and deliberately <b>no retry</b>: the budget can't afford a second attempt. Elsewhere, retries use exponential back-off with jitter so recovering services aren't hit by a synchronized wave.</p>
+
+      <h3>Warm-up before readiness</h3>
+      <p>Spring reports a pod "ready" only after its <code>ApplicationRunner</code>s finish. fraud-service and payment-service use that window to open connections, compile hot code (JIT) and exercise the full HTTP scoring path in a side-effect-free mode. Measured effect: fallback decisions in the first 100 payments after a cold restart fell from 26 to 1.</p>
+
+      <h3>Readiness gates on dependencies that can't be skipped</h3>
+      <p>Services that write the outbox stay "not ready" until every Avro schema id they need is cached. Without this, a pod started during a schema-registry outage would accept traffic and fail every payment (ADR-0029).</p>
+
+      <h3>Hexagonal architecture inside each service</h3>
+      <p>See chapter 12. The domain is plain Java with no framework; adapters do HTTP, SQL, Kafka and Redis. ArchUnit tests fail the build if a dependency points the wrong way.</p>
+    </section>
+
+    <!-- 8 -->
+    <section id="states">
+      <div class="eyebrow">Chapter 8</div>
+      <h2>Payment state machine</h2>
+      <p>The full specification, including refunds and payouts, is in <code>docs/04-payment-state-machine.md</code>; the code is <code>payment/domain/Payment.java</code>. Every transition writes a status-history row and an outbox event in the same transaction.</p>
+      <div class="diagram"><pre class="mermaid">
+stateDiagram-v2
+  [*] --> AUTHORIZING: fraud APPROVE / REVIEW (write-ahead)
+  [*] --> DECLINED: fraud DECLINE (no acquirer call)
+  AUTHORIZING --> CAPTURED: acquirer approves, automatic capture
+  AUTHORIZING --> AUTHORIZED: acquirer approves, manual capture
+  AUTHORIZING --> REQUIRES_REVIEW: approved, fraud said REVIEW
+  AUTHORIZING --> DECLINED: acquirer declines
+  AUTHORIZING --> FAILED: acquirer error
+  REQUIRES_REVIEW --> CAPTURED: ops approve
+  REQUIRES_REVIEW --> CANCELED: ops reject (void)
+  AUTHORIZED --> CAPTURED: capture
+  AUTHORIZED --> CANCELED: cancel or 7-day expiry
+  CAPTURED --> PARTIALLY_REFUNDED: partial refund
+  CAPTURED --> REFUNDED: full refund
+  PARTIALLY_REFUNDED --> REFUNDED: rest refunded
+  CAPTURED --> REVERSED: ledger rejected (compensation)
+</pre></div>
+      <div class="why"><b>Why REQUIRES_REVIEW authorizes first:</b> the funds are held at the acquirer while a human looks, so approving later can capture without asking the shopper again. Unreviewed holds are auto-rejected after 24 h.</div>
+    </section>
+
+    <!-- 9 -->
+    <section id="security">
+      <div class="eyebrow">Chapter 9</div>
+      <h2>Security model</h2>
+      <div class="grid2">
+        <div class="card"><h4>Merchants: HMAC-signed API keys</h4><p>The secret never travels: the merchant sends a signature over the request. A timestamp (±300 s) and a single-use nonce stop replays. Keys are revoked through an event and dropped from the gateway cache within seconds.</p></div>
+        <div class="card"><h4>Dashboard users: OIDC + BFF</h4><p>Keycloak sign-in with authorization code + PKCE. The gateway keeps tokens server-side; the browser holds only an HttpOnly, SameSite=Strict session cookie and a CSRF token it must echo in <code>X-CSRF-Token</code>.</p></div>
+        <div class="card"><h4>Service to service: short-lived JWT</h4><p>The gateway signs a 60-second ES256 JWT describing the caller (merchant id, roles). Services verify it with the public key (<code>libs/common-web/InternalAuthFilter</code>). In Kubernetes, Linkerd adds mTLS and NetworkPolicies allow only listed callers.</p></div>
+        <div class="card"><h4>Tenant isolation, three layers</h4><p>(1) API: the caller's merchant comes from the token, never from the URL. (2) Postgres row-level security. (3) ClickHouse row policies. A bug in one layer is still caught by the next.</p></div>
+        <div class="card"><h4>PCI scope reduction</h4><p>Card numbers never reach PayGuard. A vault (outside PayGuard) tokenizes the card and signs the card attributes (brand, BIN, last4) as a JWS that payment-service verifies. Shopper email, IP and device are stored only as keyed hashes.</p></div>
+        <div class="card"><h4>Secrets</h4><p>API-key and webhook secrets are envelope-encrypted: AWS KMS generates a data key per secret, and the row context is bound as AES-GCM associated data, so a blob copied to another row won't decrypt. Infrastructure secrets come from AWS Secrets Manager via External Secrets.</p></div>
+      </div>
+      <p>OWASP measures also include: strict Content-Security-Policy and framing headers from nginx, input validation on every DTO, RFC 7807 errors that never leak internals, SSRF defences for webhook URLs (no private networks, DNS re-checked at send time), and signed webhooks so merchants can verify origin.</p>
+    </section>
+
+    <!-- 10 -->
+    <section id="resilience">
+      <div class="eyebrow">Chapter 10</div>
+      <h2>When things break</h2>
+      <p>Each failure below has a designed behavior, an alert, and a runbook in <code>docs/runbooks</code>. Six are exercised by <code>tools/chaos/chaos.sh</code> on every CI run.</p>
+      <div class="tablewrap"><table>
+        <tr><th>Failure</th><th>What still works</th><th>Alert</th><th>Verified by</th></tr>
+        <tr><td>redis-core down</td><td>Payments (Postgres idempotency), approximate rate limits</td><td>Redis alerts</td><td><span class="pill ok">chaos redis</span></td></tr>
+        <tr><td>fraud-service down or slow</td><td>Payments decided by the fallback policy, flagged unscored</td><td>FraudFallbackInUse</td><td><span class="pill ok">chaos fraud</span></td></tr>
+        <tr><td>redis-fraud down</td><td>Scoring without velocity features</td><td>FraudScoringDegraded</td><td><span class="pill ok">test</span></td></tr>
+        <tr><td>Debezium / Connect down</td><td>Payments; events wait in the outbox, ledger catches up</td><td>OutboxReplicationSlotLag</td><td><span class="pill ok">chaos connect</span></td></tr>
+        <tr><td>ClickHouse paused</td><td>Everything except fresh dashboards; no data lost</td><td>AnalyticsDataStale, ClickHouseInsertFailures</td><td><span class="pill ok">chaos clickhouse</span></td></tr>
+        <tr><td>payment-service killed mid-payment</td><td>Recovery job resolves AUTHORIZING rows</td><td>Error-budget burn</td><td><span class="pill ok">chaos crash</span></td></tr>
+        <tr><td>Schema registry down during a restart</td><td>Old pods keep serving; new pod waits, not ready</td><td>Rollout stalls</td><td><span class="pill ok">chaos registry</span></td></tr>
+        <tr><td>Merchant endpoint down / webhook storm</td><td>Other merchants (breaker + per-endpoint cap)</td><td>WebhookDispatchBehind, WebhookBacklogGrowing</td><td><span class="pill ok">test</span></td></tr>
+        <tr><td>Ledger and payments disagree</td><td>Detected by a reconciliation query</td><td>None yet (manual)</td><td><span class="pill mid">runbook</span></td></tr>
+        <tr><td>Region outage</td><td>Warm standby: RPO ≤ 1 min, RTO ≤ 30 min</td><td>Provider + SLO</td><td><span class="pill no">not rehearsed</span></td></tr>
+      </table></div>
+      <p>The full analysis of 37 failure modes, each rated for severity, occurrence and detection, is <code>docs/10-fmea.md</code>.</p>
+    </section>
+
+    <!-- 11 -->
+    <section id="folders">
+      <div class="eyebrow">Chapter 11</div>
+      <h2>Folder structure</h2>
+      <pre class="tree"><code>payguard/
+├── README.md                     <span class="c"># start here: status, how to build and run, results, document index</span>
+├── settings.gradle.kts           <span class="c"># lists every Gradle module</span>
+├── build-logic/                  <span class="c"># Gradle convention plugins: Java, Spring service/library, Avro codegen, SpotBugs</span>
+├── gradle/libs.versions.toml     <span class="c"># one place for every dependency version</span>
+├── config/spotbugs/exclude.xml   <span class="c"># static-analysis exclusions, each with its reason</span>
+│
+├── docs/
+│   ├── 01-requirements.md        <span class="c"># what we must build, assumptions</span>
+│   ├── 02-capacity-planning.md   <span class="c"># the math behind partitions, memory, storage</span>
+│   ├── 03-architecture.md        <span class="c"># C4 diagrams, latency budget, CAP choices</span>
+│   ├── 04-payment-state-machine.md
+│   ├── 05-event-catalog.md       <span class="c"># every Kafka topic and event</span>
+│   ├── 06-sequence-diagrams.md   <span class="c"># happy path, fraud decline, compensation, webhook retry</span>
+│   ├── 07-data-model.md          <span class="c"># Postgres and ClickHouse tables</span>
+│   ├── 08-redis-key-catalog.md
+│   ├── 09-operations.md          <span class="c"># environments, pipeline, testing pyramid, observability</span>
+│   ├── 10-fmea.md                <span class="c"># failure modes, ratings, evidence</span>
+│   ├── 11-final-review.md        <span class="c"># traceability, self-critique, limitations, roadmap</span>
+│   ├── adr/                      <span class="c"># 29 Architecture Decision Records (the "why" behind everything)</span>
+│   └── runbooks/                 <span class="c"># 12 incident procedures, one per alert family</span>
+│
+├── contracts/                    <span class="c"># CONTRACTS FIRST: written before the code</span>
+│   ├── openapi/public/           <span class="c"># merchant API (payguard-v1.yaml)</span>
+│   ├── openapi/dashboard/        <span class="c"># dashboard BFF API, including SSE</span>
+│   ├── openapi/internal/         <span class="c"># fraud, ledger, merchant internal APIs</span>
+│   └── redis/lua/                <span class="c"># idempotency, token bucket, velocity, SSE limit scripts</span>
+├── analytics/clickhouse/migrations/  <span class="c"># V001 database … V004 access control</span>
+│
+├── libs/                         <span class="c"># shared Java libraries</span>
+│   ├── events/                   <span class="c"># 33 Avro schemas (.avsc) → generated Java classes</span>
+│   ├── common-db/                <span class="c"># UUIDv7, TenantSession (RLS), shared SQL helpers</span>
+│   ├── common-kafka/             <span class="c"># OutboxWriter, AvroPayloads, schema registration and preload</span>
+│   ├── common-web/               <span class="c"># RFC 7807 errors, request ids, internal JWT filter</span>
+│   ├── analytics-core/           <span class="c"># event views shared by ingestor and analytics-api</span>
+│   └── common-test/              <span class="c"># Testcontainers, OpenAPI contract checks, ArchUnit rules, test keys</span>
+│
+├── services/                     <span class="c"># the 8 Spring Boot services (chapter 5)</span>
+│   └── &lt;service&gt;/
+│       ├── build.gradle.kts
+│       ├── src/main/java/com/payguard/&lt;svc&gt;/{domain, application, adapter/in, adapter/out}
+│       ├── src/main/resources/application.yml
+│       ├── src/main/resources/db/migration/   <span class="c"># Flyway (services with a database)</span>
+│       └── src/test/java/…                     <span class="c"># unit, Testcontainers, contract, ArchUnit</span>
+│
+├── dashboard-web/
+│   ├── src/features/             <span class="c"># overview, live-feed, transactions, reviews, developers, settings</span>
+│   ├── src/shared/               <span class="c"># api client, charts, formatting, session, UI kit</span>
+│   ├── e2e/                      <span class="c"># Playwright against the production build with a stubbed API</span>
+│   └── e2e-fullstack/            <span class="c"># Playwright against the real stack (the journey)</span>
+│
+├── deploy/
+│   ├── docker/                   <span class="c"># one Dockerfile for all services, dashboard image, nginx template</span>
+│   ├── compose/                  <span class="c"># docker-compose.yml, Debezium connectors, Kafka topics, Keycloak realm</span>
+│   └── helm/payguard/            <span class="c"># one chart: deployments, HPA, PDB, network policies, alerts, CronJobs</span>
+│
+├── tools/
+│   ├── stack.sh, dev-keys.sh     <span class="c"># local stack lifecycle, generated dev secrets</span>
+│   ├── verify-*.sh, sql-tests/, clickhouse-tests/   <span class="c"># contract checks for schemas, SQL, Lua</span>
+│   ├── loadgen/payguard.mjs      <span class="c"># signed API client CLI</span>
+│   ├── load/k6/                  <span class="c"># load tests (open arrival model)</span>
+│   ├── chaos/chaos.sh            <span class="c"># 6 failure scenarios</span>
+│   ├── bench/                    <span class="c"># ClickHouse benchmark</span>
+│   └── release/slo-guard.sh      <span class="c"># post-deploy rollback guard</span>
+│
+└── .github/workflows/            <span class="c"># ci.yml, cd.yml (+ dependabot.yml)</span></code></pre>
+    </section>
+
+    <!-- 12 -->
+    <section id="code-shape">
+      <div class="eyebrow">Chapter 12</div>
+      <h2>The shape of a service's code</h2>
+      <p>Every service follows the same hexagonal (ports and adapters) layout. Once you can read one, you can read all eight. Using payment-service as the example:</p>
+      <div class="tablewrap"><table>
+        <tr><th>Package</th><th>Contains</th><th>Allowed to depend on</th></tr>
+        <tr><td><code>domain/</code></td><td><code>Payment</code>, <code>FallbackPolicy</code>, <code>PaymentTypes</code>: the business rules and state transitions, plain Java</td><td>Nothing else in the service; no Spring, no SQL, no Kafka</td></tr>
+        <tr><td><code>application/</code></td><td><code>CreatePaymentService</code>, <code>PaymentOperations</code>: use cases that orchestrate the domain; <code>PaymentPorts</code> declares interfaces (ports) such as <code>FraudScoring</code></td><td>The domain</td></tr>
+        <tr><td><code>adapter/in/</code></td><td><code>web/PaymentsApi</code> (REST), <code>kafka/PaymentKafkaListeners</code>: turn the outside world into use-case calls</td><td>Application, domain</td></tr>
+        <tr><td><code>adapter/out/</code></td><td><code>persistence/JdbcPaymentStore</code>, <code>http/FraudClient</code>, <code>redis/RedisIdempotencyCache</code>, <code>vault/JwsCardMetadataVerifier</code>: implement the ports</td><td>Application, domain, frameworks</td></tr>
+        <tr><td><code>PaymentServiceApplication</code></td><td>Spring wiring: creates the adapters and hands them to the use cases (<code>@Bean</code> methods)</td><td>Everything</td></tr>
+      </table></div>
+      <div class="why"><b>Why:</b> the money rules can be unit-tested in milliseconds without a database, and swapping an adapter (the local keyring for KMS, the acquirer simulator for a real acquirer) doesn't touch business logic. <code>ArchitectureTest</code> in each service fails the build if, say, the domain imports Spring.</div>
+      <p>Data access uses Spring's <code>JdbcClient</code> with hand-written SQL, not JPA (ADR-0014). The SQL relies on Postgres features (RLS, partitions, <code>SKIP LOCKED</code>, ON CONFLICT) that an ORM would hide.</p>
+    </section>
+
+    <!-- 13 -->
+    <section id="testing">
+      <div class="eyebrow">Chapter 13</div>
+      <h2>How it is tested</h2>
+      <div class="tablewrap"><table>
+        <tr><th>Layer</th><th>Tool</th><th class="num">Count</th><th>Proves</th></tr>
+        <tr><td>Unit</td><td>JUnit 5 + AssertJ</td><td class="num" rowspan="2">197</td><td>State machines, posting rules, fraud rules, retry schedules, crypto, SSRF rules</td></tr>
+        <tr><td>Integration</td><td>Testcontainers (real Postgres, Redis, Kafka, ClickHouse)</td><td>SQL with RLS, outbox, idempotency under concurrency, consumers, OIDC login</td></tr>
+        <tr><td>Contract</td><td><code>OpenApiContract</code>, Avro compatibility, SQL and Lua tests</td><td class="num">—</td><td>Responses match the OpenAPI files; schemas evolve safely</td></tr>
+        <tr><td>Architecture</td><td>ArchUnit</td><td class="num">2–3 per service</td><td>Hexagonal dependency rules</td></tr>
+        <tr><td>Frontend</td><td>Vitest + MSW + axe</td><td class="num">25</td><td>Client rules, rendering, accessibility</td></tr>
+        <tr><td>Browser e2e</td><td>Playwright (stubbed API)</td><td class="num">4</td><td>Real browser behavior, colour contrast</td></tr>
+        <tr><td>Full-stack e2e</td><td>Playwright (real stack)</td><td class="num">1 journey</td><td>Sign-in → onboarding → API key → scored payment → ledger → dashboard → logout</td></tr>
+        <tr><td>Chaos</td><td><code>tools/chaos/chaos.sh</code></td><td class="num">6</td><td>Designed behavior under failure (chapter 10)</td></tr>
+        <tr><td>Load</td><td>k6, open arrival model</td><td class="num">2 scripts</td><td>Throughput and latency (laptop: 50/s, 0 errors)</td></tr>
+        <tr><td>Benchmark</td><td>ClickHouse script</td><td class="num">6 queries</td><td>20 M rows: p95 ≤ 626 ms</td></tr>
+        <tr><td>Static analysis</td><td>SpotBugs, <code>-Werror</code>, ESLint, actionlint, promtool, kubeconform, Trivy</td><td class="num">—</td><td>Whole classes of bugs never merge</td></tr>
+      </table></div>
+      <div class="why"><b>Why "open arrival" load tests:</b> real shoppers don't wait for the previous payment to finish. k6's constant-arrival-rate keeps sending at the target rate even when the system slows, which is what exposes queueing. A closed loop would hide it by slowing down with the system.</div>
+    </section>
+
+    <!-- 14 -->
+    <section id="delivery">
+      <div class="eyebrow">Chapter 14</div>
+      <h2>Build, deploy, operate</h2>
+      <h3>Images</h3>
+      <p>One Dockerfile for all services (<code>deploy/docker/service.Dockerfile --build-arg SERVICE=…</code>): the Spring Boot jar is split into layers so dependency layers are cached, the base is a JRE (not a JDK), and the process runs as a non-root user. The dashboard image is the static build served by nginx with security headers.</p>
+      <h3>Kubernetes (Helm)</h3>
+      <p>One chart, <code>deploy/helm/payguard</code>, with a <code>services:</code> map. For each service it renders a Deployment (zone spread, <code>maxUnavailable: 0</code>, startup, liveness and readiness probes), Service, HPA, PodDisruptionBudget, NetworkPolicy, ExternalSecret and ServiceAccount (IRSA for AWS permissions). Shared objects: default-deny networking, Linkerd mTLS, maintenance CronJobs (partitions, retention, idempotency purge) and the PrometheusRule with 15 alerts.</p>
+      <h3>CI (<code>.github/workflows/ci.yml</code>), every push</h3>
+      <ol>
+        <li>Workflow lint (actionlint) and contract checks (OpenAPI, Avro, SQL, ClickHouse, Redis).</li>
+        <li><code>./gradlew build</code>: SpotBugs and all JUnit tests.</li>
+        <li>Dashboard: <code>npm audit</code>, type check, lint, tests, build, Playwright.</li>
+        <li>Images with a Trivy scan (critical/high with a fix fails the build) and an SBOM.</li>
+        <li>Helm lint, kubeconform, promtool on every alert rule.</li>
+        <li>Full stack: <code>stack.sh up</code>, the browser journey, all chaos scenarios.</li>
+      </ol>
+      <h3>CD (<code>cd.yml</code>)</h3>
+      <ol>
+        <li>Register Avro schemas (an incompatible schema fails here, not in production).</li>
+        <li><code>helm upgrade --atomic</code> to staging, then smoke checks.</li>
+        <li>Manual approval, then production.</li>
+        <li><code>slo-guard.sh</code> watches the error budget for 10 minutes and rolls back on a fast burn.</li>
+      </ol>
+      <h3>Observability</h3>
+      <p>JSON logs with request and trace ids; Micrometer metrics scraped by Prometheus; OpenTelemetry traces; SLOs with multi-window burn-rate alerts (a fast burn pages within minutes, a slow burn opens a ticket). Every alert links to a runbook.</p>
+    </section>
+
+    <!-- 15 -->
+    <section id="lessons">
+      <div class="eyebrow">Chapter 15</div>
+      <h2>Lessons from the build</h2>
+      <p>Every unit and integration test passed while these defects existed. They were found only by running the whole system, which is the strongest argument for the full-stack suite.</p>
+      <div class="tablewrap"><table class="defect">
+        <tr><th>Defect</th><th>What it would have done</th><th>Fix</th></tr>
+        <tr><td>fraud-service's Redis port defaulted to 6380 and was never configured</td><td>Every fraud score ran without velocity features: card testing undetected</td><td>Ports set explicitly in compose and Helm; new FraudScoringDegraded alert</td></tr>
+        <tr><td>Cold pods after a deploy</td><td>26 of the first 100 payments decided by fallback, on every rollout</td><td>Warm-up before readiness (26 → 1)</td></tr>
+        <tr><td>Kafka forgets topic metadata after 5 idle minutes</td><td>First score after a quiet spell blocked 100 ms and fell back</td><td>Publish off the request thread; metadata kept 24 h</td></tr>
+        <tr><td>Idle database's replication slot pinned the shared WAL</td><td>Disk fills, database stops: a full outage</td><td>Debezium heartbeat written through the outbox</td></tr>
+        <tr><td>Pod ready while unable to fetch schema ids</td><td>A rollout during a registry outage would take payments to zero</td><td>Schema preload + readiness gate</td></tr>
+        <tr><td>Fraud-fallback alert used fraud-service's own metrics</td><td>Silent exactly when fraud-service is down</td><td>Measured by payment-service (the caller)</td></tr>
+        <tr><td>Load tools sent every payment from one IP</td><td>Fraud rules (correctly) declined 92% as card testing</td><td>One card = one realistic shopper</td></tr>
+        <tr><td>CI workflow file was invalid YAML</td><td>No CI would ever have run</td><td>Fixed; actionlint now runs in CI</td></tr>
+      </table></div>
+      <div class="why"><b>The general lesson:</b> components that each work can still fail together: defaults that differ between environments, timing (cold starts, idle periods), and monitoring that measures the wrong side of a failure. Test the assembled system, and measure failures where they're visible (at the caller).</div>
+    </section>
+
+    <!-- 16 -->
+    <section id="limits">
+      <div class="eyebrow">Chapter 16</div>
+      <h2>Known limitations</h2>
+      <p>Complete details and a prioritized plan are in <code>docs/11-final-review.md</code>. The most important ones:</p>
+      <ul>
+        <li><span class="pill mid">unproven</span> Scale targets (5,000/s, 1B rows) rest on the capacity model; they need staging-sized hardware.</li>
+        <li><span class="pill no">missing</span> Payouts stop at PENDING: no bank-rail integration.</li>
+        <li><span class="pill no">missing</span> No automated ledger or refund reconciliation; no alert on payments stuck in AUTHORIZING.</li>
+        <li><span class="pill no">missing</span> No Grafana dashboards (alerts and raw metrics only).</li>
+        <li><span class="pill mid">by design</span> Contract tests use OpenAPI validation instead of Pact; no feature flags yet (ADR-0029 explains why).</li>
+        <li><span class="pill mid">not rehearsed</span> Disaster-recovery failover.</li>
+      </ul>
+    </section>
+
+    <!-- 17 -->
+    <section id="learn">
+      <div class="eyebrow">Chapter 17</div>
+      <h2>How to study this repo</h2>
+      <p>A reading order that builds understanding layer by layer. Each step takes an hour or two.</p>
+      <ol class="steps">
+        <li><b>Requirements and shape.</b> <code>README.md</code>, then <code>docs/01-requirements.md</code> and <code>docs/03-architecture.md</code>. Goal: be able to draw chapter 3's diagram from memory.</li>
+        <li><b>The contracts.</b> <code>contracts/openapi/public/payguard-v1.yaml</code> (what merchants can do), <code>docs/05-event-catalog.md</code> and two Avro files in <code>libs/events/src/main/avro</code> (<code>PaymentCaptured.avsc</code>, <code>EventEnvelope.avsc</code>).</li>
+        <li><b>One payment, in code.</b> <code>payment-service/…/application/CreatePaymentService.java</code> top to bottom, following each port into its adapter. Then <code>domain/Payment.java</code>.</li>
+        <li><b>The outbox.</b> <code>libs/common-kafka/OutboxWriter.java</code> and <code>AvroPayloads.java</code>, then <code>deploy/compose/connect/payments-outbox.json</code> (how Debezium routes rows to topics). Read ADR-0005.</li>
+        <li><b>Money.</b> <code>ledger-service/…/domain/PostingRules.java</code> and <code>V1__ledger_schema.sql</code> (the balance and append-only triggers). Read ADR-0010.</li>
+        <li><b>Fraud.</b> <code>fraud-service/…/domain/Rules.java</code>, <code>RiskEngine.java</code> and <code>contracts/redis/lua/velocity.lua</code>.</li>
+        <li><b>The edge.</b> <code>api-gateway/…/edge/GatewayController.java</code> and <code>bff/SecurityConfig.java</code>. Read ADR-0013.</li>
+        <li><b>Analytics.</b> <code>analytics-ingestor/…/application/IngestLoop.java</code>, the ClickHouse migrations, then <code>analytics-api/…/ClickHouseAnalyticsStore.java</code>.</li>
+        <li><b>Tests as documentation.</b> <code>payment-service/src/test</code> (the idempotency and recovery tests), then <code>dashboard-web/e2e-fullstack/journey.spec.ts</code>.</li>
+        <li><b>Run and break it.</b> <code>tools/stack.sh up</code>, <code>seed</code>, then <code>tools/chaos/chaos.sh fraud</code> and watch the logs. Read the matching runbook and the FMEA row.</li>
+      </ol>
+      <div class="why"><b>Tip:</b> for any decision that looks odd, search <code>docs/adr</code> for it. Each ADR lists the options considered, what was chosen, and what was given up.</div>
+    </section>
+
+    <!-- 18 -->
+    <section id="glossary">
+      <div class="eyebrow">Chapter 18</div>
+      <h2>Glossary</h2>
+      <dl class="glossary">
+        <dt>Acquirer</dt><dd>The bank-side party that authorizes and settles card payments for merchants. Simulated here.</dd>
+        <dt>Authorize / capture</dt><dd>Authorize reserves funds on the shopper's card; capture actually takes them. "Automatic" capture does both at once.</dd>
+        <dt>BFF (Backend for Frontend)</dt><dd>A server-side component (here, the gateway) that handles sign-in and sessions for a browser app so the browser holds no tokens.</dd>
+        <dt>CDC (Change Data Capture)</dt><dd>Reading committed changes from a database's log. Debezium does this for the outbox tables.</dd>
+        <dt>Compacted topic</dt><dd>A Kafka topic that keeps only the newest record per key, used for "current state" data.</dd>
+        <dt>CQRS</dt><dd>Command Query Responsibility Segregation: separate models for writing and reading.</dd>
+        <dt>DLT</dt><dd>Dead-letter topic: where a consumer parks a record it can't process, so the partition keeps moving.</dd>
+        <dt>Double-entry</dt><dd>Bookkeeping where every movement debits one account and credits another by the same amount.</dd>
+        <dt>Error budget / burn rate</dt><dd>With a 99.95% target, 0.05% of requests may fail per month. Burn rate is how fast that allowance is being used; a high rate pages someone.</dd>
+        <dt>FMEA</dt><dd>Failure Mode and Effects Analysis: listing what can fail and rating severity, occurrence and detectability.</dd>
+        <dt>HMAC</dt><dd>A signature made with a shared secret; proves who sent a request and that it wasn't altered.</dd>
+        <dt>Idempotency key</dt><dd>A client-chosen id that makes retrying a request safe: the same key always returns the same result.</dd>
+        <dt>Outbox</dt><dd>A table where events are written in the same transaction as the business change, published afterwards.</dd>
+        <dt>p99</dt><dd>The latency that 99% of requests beat. Tails matter more than averages for user experience.</dd>
+        <dt>PKCE</dt><dd>Proof Key for Code Exchange: an OIDC extension that stops a stolen authorization code from being used.</dd>
+        <dt>Projection</dt><dd>A local, read-only copy of another service's data, built from its events.</dd>
+        <dt>Replication slot</dt><dd>A Postgres bookmark for a CDC reader; Postgres keeps WAL until the reader confirms it.</dd>
+        <dt>RLS (row-level security)</dt><dd>Postgres policies that filter rows per session, used here to isolate merchants.</dd>
+        <dt>Saga</dt><dd>A multi-step business process across services, with compensating actions instead of a distributed transaction.</dd>
+        <dt>SSE</dt><dd>Server-Sent Events: a one-way HTTP stream from server to browser, used for the live feed.</dd>
+        <dt>UUIDv7</dt><dd>A UUID whose leading bits are a timestamp, so ids sort by time and suit range partitioning.</dd>
+        <dt>Velocity feature</dt><dd>A count over a time window, such as "cards used from this IP in 10 minutes"; a strong fraud signal.</dd>
+        <dt>WAL</dt><dd>Write-ahead log: Postgres's durable record of every change, which CDC reads.</dd>
+      </dl>
+    </section>
+  </main>
+</div>
+
+<script>
+(function(){
+  var links = Array.prototype.slice.call(document.querySelectorAll('.rail nav a'));
+  var byId = {};
+  links.forEach(function(a){ byId[a.getAttribute('href').slice(1)] = a; });
+  function mark(id){ links.forEach(function(a){ a.classList.toggle('on', a === byId[id]); }); }
+  if ('IntersectionObserver' in window){
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){ if (e.isIntersecting) mark(e.target.id); });
+    }, {rootMargin: '-20% 0px -70% 0px'});
+    document.querySelectorAll('main section[id]').forEach(function(s){ io.observe(s); });
+  }
+  var det = document.getElementById('toc-details');
+  function fit(){ if (window.matchMedia('(max-width: 960px)').matches) det.removeAttribute('open'); else det.setAttribute('open',''); }
+  fit();
+  window.addEventListener('resize', fit);
+  links.forEach(function(a){ a.addEventListener('click', function(){ if (window.matchMedia('(max-width: 960px)').matches) det.removeAttribute('open'); }); });
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default"});</script>
+</body>
+</html>

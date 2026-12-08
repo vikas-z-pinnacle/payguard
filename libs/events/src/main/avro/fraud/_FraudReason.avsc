@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "FraudReason",
+  "namespace": "com.payguard.events.fraud",
+  "fields": [
+    {"name": "code", "type": "string", "doc": "e.g. velocity_cards_per_ip_10m, high_amount_new_card, ml_score_high."},
+    {"name": "points", "type": "int", "doc": "Contribution to the score."},
+    {"name": "detail", "type": ["null", "string"], "default": null}
+  ]
+}

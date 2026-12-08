@@ -1,0 +1,7 @@
+{
+  "type": "enum",
+  "name": "FraudDecision",
+  "namespace": "com.payguard.events.common",
+  "symbols": ["UNKNOWN", "APPROVE", "REVIEW", "DECLINE"],
+  "default": "UNKNOWN"
+}

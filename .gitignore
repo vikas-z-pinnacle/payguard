@@ -1,0 +1,31 @@
+# Build outputs and caches
+.gradle/
+build/
+.kotlin/
+out/
+*.class
+
+# Java artifacts
+*.jar
+*.war
+*.ear
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Frontend (Phase 6)
+node_modules/
+dist/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS
+.DS_Store
+Thumbs.db

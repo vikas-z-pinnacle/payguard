@@ -1,0 +1,206 @@
+# Defaults = production shape (capacity planning §6). values-staging.yaml shrinks it.
+image:
+  registry: ghcr.io/payguard
+  tag: ""                       # defaults to Chart.appVersion; CI sets the git SHA
+  pullPolicy: IfNotPresent
+
+global:
+  livemode: true                # sandbox deployment: false (serves test keys only)
+  environment: production
+  # Shared, non-secret endpoints (managed services; ADR-0015).
+  kafkaBootstrap: "b-1.payguard-msk.internal:9096,b-2.payguard-msk.internal:9096,b-3.payguard-msk.internal:9096"
+  schemaRegistryUrl: "https://schema-registry.payguard.internal"
+  redisCoreHost: "payguard-core.cache.internal"
+  redisFraudHost: "payguard-fraud.cache.internal"
+  # Always set: the services' built-in defaults (6379 core, 6380 fraud) suit a laptop running both on one host.
+  redisCorePort: 6379
+  redisFraudPort: 6379
+  clickhouseUrl: "https://payguard.clickhouse.cloud:8443"
+  oidcIssuerUri: "https://sso.payguard.example/realms/payguard"
+  otlpEndpoint: "http://otel-collector.observability:4318/v1/traces"
+  tracingSampling: "0.1"
+
+externalSecrets:
+  enabled: true
+  secretStore: aws-secrets-manager     # ClusterSecretStore managed by the platform (External Secrets Operator)
+  refreshInterval: 1h
+
+ingress:
+  enabled: true
+  className: alb
+  host: dashboard.payguard.example
+  apiHost: api.payguard.example
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: ["ALL"] }
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+
+# Each service: replicas/autoscaling, resources, plain env, secret env (keys in the secrets manager),
+# who may call it (NetworkPolicy), and which managed endpoints it needs.
+services:
+  api-gateway:
+    replicas: 6
+    autoscaling: { minReplicas: 6, maxReplicas: 24, targetCPU: 60 }
+    resources: { requests: { cpu: "2", memory: 1536Mi }, limits: { memory: 1536Mi } }
+    pdbMinAvailable: 4
+    exposed: true
+    allowFrom: [ingress, dashboard-web]     # the dashboard nginx proxies the BFF paths
+    env:
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      LEDGER_SERVICE_URL: http://ledger-service:8080
+      MERCHANT_SERVICE_URL: http://merchant-service:8080
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      ANALYTICS_API_URL: http://analytics-api:8080
+      GATEWAY_POD_COUNT: "6"
+    uses: [kafka, schemaRegistry, redisCore, oidc]
+    secretEnv: [GATEWAY_JWT_PRIVATE_KEY_PEM, OIDC_CLIENT_SECRET]
+
+  payment-service:
+    replicas: 8
+    autoscaling: { minReplicas: 8, maxReplicas: 24, targetCPU: 60 }
+    resources: { requests: { cpu: "2", memory: 2Gi }, limits: { memory: 2Gi } }
+    pdbMinAvailable: 6
+    allowFrom: [api-gateway]
+    env:
+      FRAUD_SERVICE_URL: http://fraud-service:8080
+      LEDGER_SERVICE_URL: http://ledger-service:8080
+      MERCHANT_SERVICE_URL: http://merchant-service:8080
+    uses: [kafka, schemaRegistry, redisCore, postgres]
+    database: payments
+    secretEnv: [PAYMENTS_DB_URL, PAYMENTS_DB_USER, PAYMENTS_DB_PASSWORD, PAYMENTS_DB_OWNER, PAYMENTS_DB_OWNER_PASSWORD,
+                GATEWAY_JWT_PUBLIC_KEY_PEM, VAULT_METADATA_PUBLIC_KEY_PEM, PII_HASH_KEY]
+
+  fraud-service:
+    replicas: 10
+    autoscaling: { minReplicas: 10, maxReplicas: 30, targetCPU: 65 }
+    resources: { requests: { cpu: "4", memory: 2Gi }, limits: { memory: 2Gi } }
+    pdbMinAvailable: 8
+    allowFrom: [payment-service]
+    env: {}
+    uses: [kafka, schemaRegistry, redisFraud]
+    secretEnv: []
+
+  ledger-service:
+    replicas: 6
+    autoscaling: { minReplicas: 6, maxReplicas: 12, targetCPU: 70 }
+    resources: { requests: { cpu: "1", memory: 1536Mi }, limits: { memory: 1536Mi } }
+    pdbMinAvailable: 4
+    allowFrom: [api-gateway, payment-service]
+    env: {}
+    uses: [kafka, schemaRegistry, postgres]
+    database: ledger
+    secretEnv: [LEDGER_DB_URL, LEDGER_DB_USER, LEDGER_DB_PASSWORD, LEDGER_DB_OWNER, LEDGER_DB_OWNER_PASSWORD, GATEWAY_JWT_PUBLIC_KEY_PEM]
+
+  merchant-service:
+    replicas: 2
+    autoscaling: { minReplicas: 2, maxReplicas: 6, targetCPU: 70 }
+    resources: { requests: { cpu: "500m", memory: 1Gi }, limits: { memory: 1Gi } }
+    pdbMinAvailable: 1
+    allowFrom: [api-gateway, payment-service, notification-service]
+    env:
+      MERCHANT_KEYRING_PROVIDER: aws-kms
+    uses: [schemaRegistry, postgres, kms]
+    database: merchants
+    secretEnv: [MERCHANT_DB_URL, MERCHANT_DB_USER, MERCHANT_DB_PASSWORD, MERCHANT_DB_OWNER, MERCHANT_DB_OWNER_PASSWORD,
+                GATEWAY_JWT_PUBLIC_KEY_PEM, MERCHANT_KMS_KEY_ID]
+
+  notification-service:
+    replicas: 6
+    autoscaling: { minReplicas: 6, maxReplicas: 20, targetCPU: 60 }
+    resources: { requests: { cpu: "1", memory: 2Gi }, limits: { memory: 2Gi } }
+    pdbMinAvailable: 4
+    allowFrom: [api-gateway]
+    egressInternet: true          # merchant webhook URLs (via the egress proxy; SSRF checks in-app)
+    env:
+      MERCHANT_SERVICE_URL: http://merchant-service:8080
+    uses: [kafka, schemaRegistry, postgres]
+    database: notifications
+    secretEnv: [NOTIFICATION_DB_URL, NOTIFICATION_DB_USER, NOTIFICATION_DB_PASSWORD, NOTIFICATION_DB_OWNER,
+                NOTIFICATION_DB_OWNER_PASSWORD, GATEWAY_JWT_PUBLIC_KEY_PEM]
+
+  analytics-ingestor:
+    replicas: 3
+    autoscaling: { minReplicas: 3, maxReplicas: 8, targetCPU: 70 }
+    resources: { requests: { cpu: "2", memory: 2Gi }, limits: { memory: 2Gi } }
+    pdbMinAvailable: 2
+    allowFrom: []
+    env: {}
+    uses: [kafka, schemaRegistry, clickhouse]
+    secretEnv: [CLICKHOUSE_USER, CLICKHOUSE_PASSWORD]
+
+  analytics-api:
+    replicas: 4
+    autoscaling: { minReplicas: 4, maxReplicas: 12, targetCPU: 60 }
+    resources: { requests: { cpu: "1", memory: 1536Mi }, limits: { memory: 1536Mi } }
+    pdbMinAvailable: 3
+    allowFrom: [api-gateway]
+    env: {}
+    uses: [kafka, schemaRegistry, redisCore, clickhouse]
+    secretEnv: [CLICKHOUSE_MERCHANT_USER, CLICKHOUSE_MERCHANT_PASSWORD, CLICKHOUSE_OPS_USER, CLICKHOUSE_OPS_PASSWORD,
+                GATEWAY_JWT_PUBLIC_KEY_PEM]
+
+dashboard:
+  enabled: true
+  replicas: 3
+  resources: { requests: { cpu: "100m", memory: 64Mi }, limits: { memory: 128Mi } }
+
+# Partition maintenance (daily UUIDv7 partitions ahead, retention drops) and idempotency purge (ADR-0021).
+maintenance:
+  enabled: true
+  schedule: "15 1 * * *"
+  image: postgres:17-alpine
+  daysAhead: 16
+  jobs:
+    payments:
+      secretPrefix: PAYMENTS_DB
+      sql: |
+        SELECT create_monthly_uuidv7_partitions('payments', date_trunc('month', now())::date, 3);
+        SELECT create_monthly_uuidv7_partitions('payment_status_history', date_trunc('month', now())::date, 3);
+        SELECT create_monthly_uuidv7_partitions('refunds', date_trunc('month', now())::date, 3);
+        SELECT create_daily_uuidv7_partitions('outbox', current_date, :days_ahead);
+        SELECT drop_uuidv7_partitions_before('outbox', now() - interval '7 days');
+        SELECT purge_idempotency_keys(interval '7 days', 50000);
+    ledger:
+      secretPrefix: LEDGER_DB
+      sql: |
+        SELECT create_monthly_uuidv7_partitions('journal_entries', date_trunc('month', now())::date, 3);
+        SELECT create_monthly_uuidv7_partitions('journal_lines', date_trunc('month', now())::date, 3);
+        SELECT create_daily_uuidv7_partitions('outbox', current_date, :days_ahead);
+        SELECT drop_uuidv7_partitions_before('outbox', now() - interval '7 days');
+    merchants:
+      secretPrefix: MERCHANT_DB
+      sql: |
+        SELECT create_daily_uuidv7_partitions('outbox', current_date, :days_ahead);
+        SELECT drop_uuidv7_partitions_before('outbox', now() - interval '7 days');
+    notifications:
+      secretPrefix: NOTIFICATION_DB
+      sql: |
+        SELECT create_daily_uuidv7_partitions('webhook_events', current_date, :days_ahead);
+        SELECT create_daily_uuidv7_partitions('webhook_deliveries', current_date, :days_ahead);
+        SELECT create_daily_uuidv7_partitions('webhook_attempts', current_date, :days_ahead);
+        SELECT drop_uuidv7_partitions_before('webhook_attempts', now() - interval '30 days');
+        SELECT drop_uuidv7_partitions_before('webhook_deliveries', now() - interval '30 days');
+        SELECT drop_uuidv7_partitions_before('webhook_events', now() - interval '30 days');
+
+network:
+  vpcCidr: 10.0.0.0/16          # ALB targets (target-type ip) reach exposed pods from the VPC
+
+prometheusRules:
+  enabled: true

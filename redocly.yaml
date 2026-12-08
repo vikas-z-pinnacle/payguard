@@ -1,0 +1,23 @@
+# OpenAPI lint configuration (run by tools/verify-contracts.sh and CI).
+extends:
+  - recommended
+
+apis:
+  public@v1:
+    root: contracts/openapi/public/payguard-v1.yaml
+  dashboard@v1:
+    root: contracts/openapi/dashboard/dashboard-v1.yaml
+  fraud-internal@v1:
+    root: contracts/openapi/internal/fraud-internal-v1.yaml
+  ledger-internal@v1:
+    root: contracts/openapi/internal/ledger-internal-v1.yaml
+  merchant-internal@v1:
+    root: contracts/openapi/internal/merchant-internal-v1.yaml
+
+rules:
+  operation-operationId: error
+  operation-summary: error
+  no-unused-components: error
+  security-defined: error
+  # Internal APIs are cluster-local and use plain http inside the mTLS mesh.
+  no-http-verbs-in-paths: warn

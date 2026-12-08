@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "PayoutDetails",
+  "namespace": "com.payguard.events.payments",
+  "fields": [
+    {"name": "payout_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "status", "type": "com.payguard.events.common.PayoutStatus"},
+    {"name": "amount", "type": "com.payguard.events.common.Money"},
+    {"name": "bank_account_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "bank_account_last4", "type": "string"},
+    {"name": "created_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

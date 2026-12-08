@@ -1,0 +1,80 @@
+server:
+  port: 8080
+  shutdown: graceful
+  # Behind the load balancer / nginx: build redirect URIs from X-Forwarded-* (the gateway is not directly reachable).
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      timeout: 30m              # idle timeout; the 8 h absolute limit is enforced by DashboardIdentity
+      cookie:
+        name: PG_SESSION
+        http-only: true
+        secure: true
+        same-site: strict
+
+spring:
+  application:
+    name: api-gateway
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    serialization:
+      write-dates-as-timestamps: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  data:
+    redis:
+      host: ${REDIS_CORE_HOST:localhost}
+      port: ${REDIS_CORE_PORT:6379}
+      timeout: 50ms             # ADR-0016: Redis command timeout
+  session:
+    redis:
+      namespace: spring:session:payguard
+  security:
+    oauth2:
+      client:
+        registration:
+          payguard:
+            client-id: ${OIDC_CLIENT_ID:payguard-dashboard}
+            client-secret: ${OIDC_CLIENT_SECRET:}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid,profile,email
+        # Provider endpoints are per environment: Kubernetes sets SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_PAYGUARD_ISSUER_URI
+        # (discovery); docker-compose sets the authorization (browser) and token/JWKS (back-channel) URIs separately.
+        provider:
+          payguard:
+            user-name-attribute: sub
+
+payguard:
+  gateway:
+    upstreams:
+      payment: ${PAYMENT_SERVICE_URL:http://localhost:8081}
+      ledger: ${LEDGER_SERVICE_URL:http://localhost:8083}
+      merchant: ${MERCHANT_SERVICE_URL:http://localhost:8084}
+      notification: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+      analytics: ${ANALYTICS_API_URL:http://localhost:8086}
+    merchant-service-url: ${MERCHANT_SERVICE_URL:http://localhost:8084}
+    signing-key-pem: ${GATEWAY_JWT_PRIVATE_KEY_PEM:}
+    issuer: payguard-gateway
+    token-ttl: 60s
+    client-country-header: CloudFront-Viewer-Country
+    max-in-flight-per-upstream: 500
+    pod-count: ${GATEWAY_POD_COUNT:4}
+    upstream-timeout: 10s
+    stream-timeout: 31m
+    max-body-bytes: 1048576
+    roles-claim: payguard_roles
+    session-absolute-timeout: 8h
+    livemode: ${PAYGUARD_LIVEMODE:true}
+    post-login-redirect: /
+    kafka-bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    schema-registry-url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
+    revocation-topic: merchants.merchant.state.v1
+    revocation-consumer-enabled: true
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true

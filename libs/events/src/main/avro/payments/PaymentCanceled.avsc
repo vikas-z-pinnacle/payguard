@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "PaymentCanceled",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Authorisation voided.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "reason", "type": "string", "doc": "merchant_request, authorization_expired, review_rejected."}
+  ]
+}

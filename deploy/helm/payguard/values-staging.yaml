@@ -1,0 +1,35 @@
+# Staging: production shape at a fraction of the size; same images, same policies.
+global:
+  environment: staging
+  livemode: false
+  kafkaBootstrap: "b-1.payguard-msk-staging.internal:9096"
+  schemaRegistryUrl: "https://schema-registry.staging.payguard.internal"
+  redisCoreHost: "payguard-core.staging.cache.internal"
+  redisFraudHost: "payguard-fraud.staging.cache.internal"
+  clickhouseUrl: "https://payguard-staging.clickhouse.cloud:8443"
+  oidcIssuerUri: "https://sso.staging.payguard.example/realms/payguard"
+  tracingSampling: "1.0"
+
+ingress:
+  host: dashboard.staging.payguard.example
+  apiHost: api.staging.payguard.example
+
+services:
+  api-gateway: { replicas: 2, autoscaling: { minReplicas: 2, maxReplicas: 4, targetCPU: 60 }, pdbMinAvailable: 1,
+                 resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 1Gi } } }
+  payment-service: { replicas: 2, autoscaling: { minReplicas: 2, maxReplicas: 4, targetCPU: 60 }, pdbMinAvailable: 1,
+                     resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 1Gi } } }
+  fraud-service: { replicas: 2, autoscaling: { minReplicas: 2, maxReplicas: 4, targetCPU: 65 }, pdbMinAvailable: 1,
+                   resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 1Gi } } }
+  ledger-service: { replicas: 2, autoscaling: { minReplicas: 2, maxReplicas: 4, targetCPU: 70 }, pdbMinAvailable: 1,
+                    resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 1Gi } } }
+  merchant-service: { replicas: 2, autoscaling: { minReplicas: 2, maxReplicas: 3, targetCPU: 70 }, pdbMinAvailable: 1 }
+  notification-service: { replicas: 2, autoscaling: { minReplicas: 2, maxReplicas: 4, targetCPU: 60 }, pdbMinAvailable: 1,
+                          resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 1Gi } } }
+  analytics-ingestor: { replicas: 1, autoscaling: { minReplicas: 1, maxReplicas: 2, targetCPU: 70 }, pdbMinAvailable: 0,
+                        resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 1Gi } } }
+  analytics-api: { replicas: 2, autoscaling: { minReplicas: 2, maxReplicas: 3, targetCPU: 60 }, pdbMinAvailable: 1,
+                   resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 1Gi } } }
+
+dashboard:
+  replicas: 2

@@ -1,0 +1,7 @@
+{
+  "type": "enum",
+  "name": "CaptureMethod",
+  "namespace": "com.payguard.events.common",
+  "symbols": ["UNKNOWN", "AUTOMATIC", "MANUAL"],
+  "default": "UNKNOWN"
+}

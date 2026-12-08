@@ -1,0 +1,46 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: fraud-service
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    default-property-inclusion: always
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  data:
+    redis:
+      host: ${REDIS_FRAUD_HOST:localhost}
+      port: ${REDIS_FRAUD_PORT:6380}
+      timeout: 50ms
+      connect-timeout: 200ms
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all
+      compression-type: zstd
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      properties:
+        enable.idempotence: true
+        linger.ms: 5
+        max.block.ms: 100          # bounds a send's wait (sends run off the request thread)
+        metadata.max.idle.ms: 86400000   # keep the topic's metadata through quiet periods (default 5 min)
+        schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
+        value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
+        avro.use.logical.type.converters: true
+
+payguard:
+  fraud:
+    velocity-deadline: 40ms
+    publish-decisions: true
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true
+  metrics.distribution.percentiles-histogram.http.server.requests: true

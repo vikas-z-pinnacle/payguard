@@ -1,0 +1,19 @@
+{
+  "type": "record",
+  "name": "FraudDecisionMade",
+  "namespace": "com.payguard.events.fraud",
+  "doc": "Published directly by fraud-service (best effort, no outbox: ADR-0005). Used for analytics and model training; the payment events hold the authoritative decision.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "decision", "type": "com.payguard.events.common.FraudDecision"},
+    {"name": "score", "type": "int"},
+    {"name": "reasons", "type": {"type": "array", "items": "FraudReason"}, "default": []},
+    {"name": "degraded", "type": "boolean", "default": false},
+    {"name": "model_version", "type": ["null", "string"], "default": null},
+    {"name": "latency_micros", "type": "long"},
+    {"name": "amount", "type": "com.payguard.events.common.Money"},
+    {"name": "card_fingerprint", "type": "string"},
+    {"name": "features", "type": {"type": "map", "values": "double"}, "default": {}, "doc": "Feature vector used for scoring (for offline model training)."}
+  ]
+}

@@ -1,0 +1,197 @@
+{{- $root := . }}
+{{- range $name, $svc := .Values.services }}
+{{- $ctx := dict "root" $root "name" $name "svc" $svc }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "payguard.labels" $ctx | nindent 4 }}
+  {{- with $svc.iamRoleArn }}
+  annotations:
+    eks.amazonaws.com/role-arn: {{ . }}     # IRSA: e.g. kms:GenerateDataKey/Decrypt for merchant-service only
+  {{- end }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "payguard.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $svc.replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 25%, maxUnavailable: 0 }   # never below capacity during a deploy
+  selector:
+    matchLabels: {{- include "payguard.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "payguard.labels" $ctx | nindent 8 }}
+      annotations:
+        linkerd.io/inject: enabled                          # mTLS between pods (ADR-0013 §4)
+        config.linkerd.io/default-inbound-policy: cluster-authenticated
+    spec:
+      serviceAccountName: {{ $name }}
+      securityContext: {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 45                     # Spring graceful shutdown is 30 s
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {{- include "payguard.selector" $ctx | nindent 14 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "payguard.image" $ctx }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: PAYGUARD_LIVEMODE, value: {{ $root.Values.global.livemode | quote }} }
+            - { name: SPRING_PROFILES_ACTIVE, value: {{ $root.Values.global.environment | quote }} }
+            - { name: MANAGEMENT_OTLP_TRACING_ENDPOINT, value: {{ $root.Values.global.otlpEndpoint | quote }} }
+            - { name: MANAGEMENT_TRACING_SAMPLING_PROBABILITY, value: {{ $root.Values.global.tracingSampling | quote }} }
+            # Latency SLOs need histogram buckets at the SLO thresholds (100 ms, 300 ms, 2 s; ADR-0019).
+            - { name: MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS, value: "100ms,300ms,2s" }
+            {{- if has "kafka" $svc.uses }}
+            - { name: KAFKA_BOOTSTRAP, value: {{ $root.Values.global.kafkaBootstrap | quote }} }
+            {{- end }}
+            {{- if has "schemaRegistry" $svc.uses }}
+            - { name: SCHEMA_REGISTRY_URL, value: {{ $root.Values.global.schemaRegistryUrl | quote }} }
+            {{- end }}
+            {{- if has "redisCore" $svc.uses }}
+            - { name: REDIS_CORE_HOST, value: {{ $root.Values.global.redisCoreHost | quote }} }
+            - { name: REDIS_CORE_PORT, value: {{ $root.Values.global.redisCorePort | quote }} }
+            {{- end }}
+            {{- if has "redisFraud" $svc.uses }}
+            - { name: REDIS_FRAUD_HOST, value: {{ $root.Values.global.redisFraudHost | quote }} }
+            - { name: REDIS_FRAUD_PORT, value: {{ $root.Values.global.redisFraudPort | quote }} }
+            {{- end }}
+            {{- if has "clickhouse" $svc.uses }}
+            - { name: CLICKHOUSE_URL, value: {{ $root.Values.global.clickhouseUrl | quote }} }
+            {{- end }}
+            {{- if has "oidc" $svc.uses }}
+            - { name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_PAYGUARD_ISSUER_URI, value: {{ $root.Values.global.oidcIssuerUri | quote }} }
+            {{- end }}
+            {{- range $k, $v := $svc.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          {{- if $svc.secretEnv }}
+          envFrom:
+            - secretRef: { name: {{ $name }}-secrets }
+          {{- end }}
+          resources: {{- toYaml $svc.resources | nindent 12 }}
+          securityContext: {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36                            # up to 3 min for migrations on first start
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              sleep: { seconds: 10 }                        # let the LB/mesh stop routing before shutdown starts
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }                # read-only root FS; the JVM needs a writable /tmp
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "payguard.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "payguard.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels: {{- include "payguard.labels" $ctx | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $name }} }
+  minReplicas: {{ $svc.autoscaling.minReplicas }}
+  maxReplicas: {{ $svc.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ $svc.autoscaling.targetCPU }} } }
+  behavior:
+    scaleDown: { stabilizationWindowSeconds: 300 }        # scale down slowly; scale up immediately
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "payguard.labels" $ctx | nindent 4 }}
+spec:
+  minAvailable: {{ $svc.pdbMinAvailable }}
+  selector:
+    matchLabels: {{- include "payguard.selector" $ctx | nindent 6 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels: {{- include "payguard.labels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "payguard.selector" $ctx | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # Prometheus scrapes from the observability namespace.
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+      ports: [{ port: 8080 }]
+    {{- range $caller := $svc.allowFrom }}
+    {{- if eq $caller "ingress" }}
+    - from:
+        - ipBlock: { cidr: {{ $root.Values.network.vpcCidr | default "10.0.0.0/8" | quote }} }   # ALB (target-type ip)
+      ports: [{ port: 8080 }]
+    {{- else }}
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: {{ $caller }} } }
+      ports: [{ port: 8080 }]
+    {{- end }}
+    {{- end }}
+{{- if and $root.Values.externalSecrets.enabled $svc.secretEnv }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: {{ $name }}-secrets
+  labels: {{- include "payguard.labels" $ctx | nindent 4 }}
+spec:
+  refreshInterval: {{ $root.Values.externalSecrets.refreshInterval }}
+  secretStoreRef: { kind: ClusterSecretStore, name: {{ $root.Values.externalSecrets.secretStore }} }
+  target: { name: {{ $name }}-secrets, creationPolicy: Owner }
+  data:
+    {{- range $key := $svc.secretEnv }}
+    - secretKey: {{ $key }}
+      remoteRef: { key: {{ printf "payguard/%s/%s" $root.Values.global.environment $name }}, property: {{ $key }} }
+    {{- end }}
+{{- end }}
+{{- if $root.Values.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  labels: {{- include "payguard.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "payguard.selector" $ctx | nindent 6 }}
+  endpoints:
+    - { port: http, path: /actuator/prometheus, interval: {{ $root.Values.serviceMonitor.interval }} }
+{{- end }}
+{{- end }}

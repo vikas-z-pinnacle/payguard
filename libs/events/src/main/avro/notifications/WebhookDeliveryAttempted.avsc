@@ -1,0 +1,20 @@
+{
+  "type": "record",
+  "name": "WebhookDeliveryAttempted",
+  "namespace": "com.payguard.events.notifications",
+  "doc": "One delivery attempt. Topic notifications.webhook-delivery.events.v1, key merchant_id. For analytics and merchant delivery logs.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "delivery_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "event_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "endpoint_id", "type": {"type": "string", "logicalType": "uuid"}},
+    {"name": "event_type", "type": "string"},
+    {"name": "attempt", "type": "int"},
+    {"name": "outcome", "type": {"type": "enum", "name": "DeliveryOutcome", "symbols": ["UNKNOWN", "SUCCEEDED", "FAILED_RETRYING", "EXHAUSTED"], "default": "UNKNOWN"}},
+    {"name": "http_status", "type": ["null", "int"], "default": null},
+    {"name": "latency_ms", "type": "int"},
+    {"name": "error_code", "type": ["null", "string"], "default": null, "doc": "timeout, connection_refused, tls_error, ssrf_blocked, ..."},
+    {"name": "next_attempt_at", "type": ["null", {"type": "long", "logicalType": "timestamp-micros"}], "default": null},
+    {"name": "attempted_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "EventEnvelope",
+  "namespace": "com.payguard.events.common",
+  "doc": "Fields every PayGuard event carries. Trace context travels in Kafka headers (W3C traceparent), not here.",
+  "fields": [
+    {"name": "event_id", "type": {"type": "string", "logicalType": "uuid"}, "doc": "Globally unique (UUIDv7). Consumers deduplicate on it; webhooks expose it as evt_<id>."},
+    {"name": "event_type", "type": "string", "doc": "Record name, e.g. PaymentCaptured. Lets generic consumers route without deserialising the payload."},
+    {"name": "event_version", "type": "int", "default": 1},
+    {"name": "occurred_at", "type": {"type": "long", "logicalType": "timestamp-micros"}, "doc": "When the state change committed (UTC)."},
+    {"name": "merchant_id", "type": {"type": "string", "logicalType": "uuid"}, "doc": "Tenant. The all-zero UUID means a platform-level event."},
+    {"name": "aggregate_id", "type": {"type": "string", "logicalType": "uuid"}, "doc": "Id of the entity whose change this event records; equals the Kafka message key."},
+    {"name": "aggregate_version", "type": "long", "doc": "Version of the aggregate after the change. Consumers ignore versions older than what they have."},
+    {"name": "producer", "type": "string", "doc": "Emitting service, e.g. payment-service."}
+  ]
+}

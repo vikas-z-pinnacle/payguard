@@ -1,0 +1,171 @@
+openapi: 3.1.0
+info:
+  title: ledger-service internal API
+  version: 1.0.0
+  summary: Strongly consistent payout reservations and balance reads (ADR-0010).
+  description: |
+    Postings for payments and refunds arrive via Kafka, not this API. The only synchronous
+    operations are the ones that must check a balance before money leaves: payout reservation,
+    release and settlement. All are idempotent by `payout_id` (deterministic journal entry ids).
+  license:
+    name: Proprietary
+    url: https://payguard.example/legal/api-terms
+
+servers:
+  - url: http://ledger-service.payguard.svc.cluster.local:8080
+
+security:
+  - meshIdentity: []
+
+paths:
+  /internal/v1/reservations:
+    post:
+      operationId: reservePayout
+      summary: Move funds from available to reserved for a payout
+      description: |
+        Locks the merchant's available account row, computes snapshot + later postings, and posts a
+        `payout_reserve` entry if the balance suffices. Repeating the call with the same payout_id
+        returns the existing reservation (200) instead of reserving twice.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [payout_id, merchant_id, amount, currency]
+              properties:
+                payout_id: { type: string, format: uuid }
+                merchant_id: { type: string, format: uuid }
+                amount: { type: integer, format: int64, minimum: 1 }
+                currency: { type: string, pattern: '^[A-Z]{3}$' }
+      responses:
+        '201':
+          description: Reserved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '200':
+          description: Already reserved earlier (idempotent replay).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '422':
+          description: '`insufficient_balance` or `merchant_frozen`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /internal/v1/reservations/{payout_id}/release:
+    post:
+      operationId: releaseReservation
+      summary: Return reserved funds to available (payout canceled or failed)
+      parameters:
+        - $ref: '#/components/parameters/PayoutId'
+      responses:
+        '200':
+          description: Released (or already released).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '404':
+          description: No such reservation.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Already settled; cannot release.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /internal/v1/reservations/{payout_id}/settle:
+    post:
+      operationId: settleReservation
+      summary: Move reserved funds to payouts-in-transit (payout sent to the bank)
+      parameters:
+        - $ref: '#/components/parameters/PayoutId'
+      responses:
+        '200':
+          description: Settled (or already settled).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '404':
+          description: No such reservation.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Already released; cannot settle.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /internal/v1/balances/{merchant_id}:
+    get:
+      operationId: getMerchantBalances
+      summary: Exact balances per currency (snapshot + later postings)
+      parameters:
+        - name: merchant_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Balances by account type and currency.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [merchant_id, balances, computed_at]
+                properties:
+                  merchant_id: { type: string, format: uuid }
+                  computed_at: { type: string, format: date-time }
+                  balances:
+                    type: array
+                    items:
+                      type: object
+                      required: [account_type, currency, amount]
+                      properties:
+                        account_type: { type: string, enum: [merchant_pending, merchant_available, merchant_reserved, merchant_refunds_payable] }
+                        currency: { type: string }
+                        amount: { type: integer, format: int64 }
+        '404':
+          description: No ledger accounts exist for this merchant yet.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    meshIdentity:
+      type: mutualTLS
+      description: Only payment-service (reservations) and api-gateway (balance reads) are authorised.
+  parameters:
+    PayoutId:
+      name: payout_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    Reservation:
+      type: object
+      required: [payout_id, merchant_id, amount, currency, status, reserve_entry_id]
+      properties:
+        payout_id: { type: string, format: uuid }
+        merchant_id: { type: string, format: uuid }
+        amount: { type: integer, format: int64 }
+        currency: { type: string }
+        status: { type: string, enum: [RESERVED, RELEASED, SETTLED] }
+        reserve_entry_id: { type: string, format: uuid }
+        available_after: { type: integer, format: int64, description: Available balance after this reservation (on create). }
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }

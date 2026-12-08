@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "PaymentCaptured",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Funds captured (automatic, merchant capture, or review approval).",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "captured_amount_minor", "type": "long"},
+    {"name": "captured_at", "type": {"type": "long", "logicalType": "timestamp-micros"}}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "PaymentDeclined",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Outcome event: declined by fraud-service (no acquirer call) or by the acquirer.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "decline_source", "type": {"type": "enum", "name": "DeclineSource", "symbols": ["UNKNOWN", "FRAUD", "ACQUIRER"], "default": "UNKNOWN"}},
+    {"name": "decline_code", "type": "string", "doc": "fraud_declined, insufficient_funds, do_not_honor, expired_card, ..."}
+  ]
+}

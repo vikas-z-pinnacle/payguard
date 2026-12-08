@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "PaymentFailed",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Outcome event: technical failure with a definitive not-authorised answer.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payment", "type": "PaymentDetails"},
+    {"name": "failure_code", "type": "string"}
+  ]
+}

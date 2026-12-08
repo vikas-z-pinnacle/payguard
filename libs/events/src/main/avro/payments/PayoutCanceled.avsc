@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "PayoutCanceled",
+  "namespace": "com.payguard.events.payments",
+  "doc": "Merchant canceled before the bank batch; the reservation is released.",
+  "fields": [
+    {"name": "envelope", "type": "com.payguard.events.common.EventEnvelope"},
+    {"name": "payout", "type": "PayoutDetails"}
+  ]
+}

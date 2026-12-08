@@ -16,7 +16,7 @@ dependencies {
 
 dependencies {
     // AWS KMS envelope encryption (KmsKeyring). The small URL-connection HTTP client instead of Netty/Apache.
-    implementation(platform("software.amazon.awssdk:bom:2.29.52"))
+    implementation(platform("software.amazon.awssdk:bom:2.60.0"))
     implementation("software.amazon.awssdk:kms") {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
         exclude(group = "software.amazon.awssdk", module = "apache-client")

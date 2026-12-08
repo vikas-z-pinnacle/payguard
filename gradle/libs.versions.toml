@@ -10,7 +10,7 @@ wiremock = "3.13.2"
 archunit = "1.4.1"
 junit = "5.12.2"
 assertj = "3.27.3"
-clickhouse = "0.11.2"
+clickhouse = "0.11.3"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }

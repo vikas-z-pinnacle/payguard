@@ -9,7 +9,7 @@ networknt = "1.5.9"
 wiremock = "3.13.2"
 archunit = "1.4.1"
 junit = "5.12.2"
-assertj = "3.27.3"
+assertj = "3.27.7"
 clickhouse = "0.11.2"
 
 [libraries]

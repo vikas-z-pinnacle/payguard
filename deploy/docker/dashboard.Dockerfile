@@ -8,7 +8,7 @@ RUN npm ci --no-audit --no-fund
 COPY dashboard-web/ ./
 RUN npx vite build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.31-alpine
 COPY deploy/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 ENV GATEWAY_UPSTREAM=api-gateway:8080

@@ -23,7 +23,7 @@ jobs:
     environment: staging
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { ref: "${{ github.event.workflow_run.head_sha }}" }
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -56,7 +56,7 @@ jobs:
     environment: production   # required reviewers + deploy window configured on the environment
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { ref: "${{ github.event.workflow_run.head_sha }}" }
       - uses: aws-actions/configure-aws-credentials@v4
         with:

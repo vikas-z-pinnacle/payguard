@@ -1,0 +1,56 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: analytics-api
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    serialization:
+      write-dates-as-timestamps: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  data:
+    redis:
+      host: ${REDIS_CORE_HOST:localhost}
+      port: ${REDIS_CORE_PORT:6379}
+      timeout: 200ms
+  mvc:
+    async:
+      request-timeout: 31m   # SSE streams time out themselves after 30 min (ADR-0012)
+
+payguard:
+  internal-auth:
+    public-key-pem: ${GATEWAY_JWT_PUBLIC_KEY_PEM:}
+    protected-paths: /dashboard/v1/**
+  analytics:
+    default-currency: INR
+    recent-cache-ttl: 10s
+    historical-cache-ttl: 5m
+    cache-max-entries: 10000
+    max-concurrent-queries: 32
+    queue-timeout: 2s
+    max-execution-seconds: 10
+  clickhouse:
+    url: ${CLICKHOUSE_URL:http://localhost:8123}
+    database: payguard
+    merchant-user: ${CLICKHOUSE_MERCHANT_USER:merchant_api}
+    merchant-password: ${CLICKHOUSE_MERCHANT_PASSWORD:merchant_api_pw}
+    ops-user: ${CLICKHOUSE_OPS_USER:ops_api}
+    ops-password: ${CLICKHOUSE_OPS_PASSWORD:ops_api_pw}
+    socket-timeout: 15s
+  live:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    schema-registry-url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
+    tick: 500ms
+    keepalive: 15s
+    stream-timeout: 30m
+    max-streams-per-user: 3
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true

@@ -1,0 +1,75 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: notification-service
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    serialization:
+      write-dates-as-timestamps: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5432/notifications}
+    username: ${NOTIFICATION_DB_USER:notification_app}
+    password: ${NOTIFICATION_DB_PASSWORD:notification_app}
+    hikari:
+      maximum-pool-size: 20
+  flyway:
+    user: ${NOTIFICATION_DB_OWNER:notification_owner}
+    password: ${NOTIFICATION_DB_OWNER_PASSWORD:notification_owner}
+    locations: classpath:db/common,classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 500
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      isolation-level: read_committed
+      properties:
+        spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
+        specific.avro.reader: true
+        avro.use.logical.type.converters: true
+        schema.registry.url: ${payguard.schema-registry.url}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      properties:
+        enable.idempotence: true
+        schema.registry.url: ${payguard.schema-registry.url}
+        value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
+        avro.use.logical.type.converters: true
+        auto.register.schemas: ${payguard.schema-registry.auto-register}
+    listener:
+      ack-mode: batch
+
+payguard:
+  schema-registry:
+    url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
+    auto-register: false
+  internal-auth:
+    public-key-pem: ${GATEWAY_JWT_PUBLIC_KEY_PEM:}
+    protected-paths: /dashboard/v1/**
+  notification:
+    livemode: ${PAYGUARD_LIVEMODE:true}
+    merchant-service-url: ${MERCHANT_SERVICE_URL:http://localhost:8084}
+    delivery-timeout: 5s
+    batch-size: 200
+    per-endpoint-concurrency: 10
+    max-connections: 2000
+    lease: 60s
+    idle-poll: 250ms
+    dispatcher-enabled: true
+    allow-private-networks: false
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true

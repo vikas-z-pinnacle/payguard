@@ -1,0 +1,40 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: analytics-ingestor
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+payguard:
+  ingest:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    schema-registry-url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
+    group-id: analytics-ingestor
+    topics:
+      - payments.payment.events.v1
+      - fraud.decision.events.v1
+      - ledger.posting.events.v1
+      - notifications.webhook-delivery.events.v1
+    # Capacity §5: 37k rows/s peak over 48 partitions ≈ 770 rows/s per partition, so a 2 s
+    # block is ~1.5k rows and ≤ 24 inserts/s into payment_events cluster-wide.
+    consumers-per-topic: 2
+    max-block-rows: 20000
+    max-block-wait: 2s
+    max-backoff: 30s
+  clickhouse:
+    url: ${CLICKHOUSE_URL:http://localhost:8123}
+    username: ${CLICKHOUSE_USER:ingest}
+    password: ${CLICKHOUSE_PASSWORD:ingest_pw}
+    database: payguard
+    socket-timeout: 30s
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true
+  endpoint.health.group.liveness.include: livenessState,ingestRunner

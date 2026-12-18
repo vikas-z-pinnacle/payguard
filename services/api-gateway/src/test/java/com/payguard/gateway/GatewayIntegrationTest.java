@@ -111,7 +111,7 @@ class GatewayIntegrationTest {
         IDP.stubFor(get(urlEqualTo("/realms/payguard/.well-known/openid-configuration")).willReturn(aResponse()
                 .withHeader("Content-Type", "application/json").withBody("""
                         {"issuer":"%1$s","authorization_endpoint":"%1$s/protocol/openid-connect/auth",
-                         "token_endpoint":"%1$s/protocol/openid-connect/token","jwks_uri":"%1$s/protocol/openid-connect/certs",
+                         "token_endpoint":"%1$s/protocol/openid-connect/token","end_session_endpoint":"%1$s/protocol/openid-connect/logout","jwks_uri":"%1$s/protocol/openid-connect/certs",
                          "response_types_supported":["code"],"subject_types_supported":["public"],
                          "id_token_signing_alg_values_supported":["RS256"]}""".formatted(issuer()))));
         IDP.stubFor(get(urlEqualTo("/realms/payguard/protocol/openid-connect/certs")).willReturn(aResponse()
@@ -318,7 +318,14 @@ class GatewayIntegrationTest {
                 "csrf_or_access_denied");
         assertThat(browser.post("/dashboard/v1/merchant/api-keys", "{\"mode\":\"test\",\"scopes\":[\"read\"]}", true).statusCode()).isEqualTo(201);
 
-        assertThat(browser.post("/logout", "", true).statusCode()).isEqualTo(204);
+        // Logout ends the gateway session and hands back the IdP end-session URL (RP-initiated logout),
+        // so the next sign-in is not silently completed by the IdP's SSO session.
+        HttpResponse<String> logout = browser.post("/logout", "", true);
+        assertThat(logout.statusCode()).isEqualTo(200);
+        String logoutUrl = json.readTree(logout.body()).get("logout_url").asText();
+        assertThat(logoutUrl).startsWith(issuer() + "/protocol/openid-connect/logout?")
+                .contains("id_token_hint=").contains("client_id=")
+                .contains("post_logout_redirect_uri=http://localhost:" + port + "/");
         assertThat(browser.get("/dashboard/v1/me").statusCode()).isEqualTo(401);
     }
 

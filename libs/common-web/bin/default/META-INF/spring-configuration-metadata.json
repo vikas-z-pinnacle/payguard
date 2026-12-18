@@ -1,0 +1,30 @@
+{
+  "groups": [
+    {
+      "name": "payguard.internal-auth",
+      "type": "com.payguard.common.web.WebCommonAutoConfiguration$InternalAuthProperties",
+      "sourceType": "com.payguard.common.web.WebCommonAutoConfiguration$InternalAuthProperties"
+    }
+  ],
+  "properties": [
+    {
+      "name": "payguard.internal-auth.issuer",
+      "type": "java.lang.String",
+      "sourceType": "com.payguard.common.web.WebCommonAutoConfiguration$InternalAuthProperties"
+    },
+    {
+      "name": "payguard.internal-auth.protected-paths",
+      "type": "java.util.List<java.lang.String>",
+      "sourceType": "com.payguard.common.web.WebCommonAutoConfiguration$InternalAuthProperties"
+    },
+    {
+      "name": "payguard.internal-auth.public-key-pem",
+      "type": "java.lang.String",
+      "sourceType": "com.payguard.common.web.WebCommonAutoConfiguration$InternalAuthProperties"
+    }
+  ],
+  "hints": [],
+  "ignored": {
+    "properties": []
+  }
+}

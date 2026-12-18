@@ -291,6 +291,8 @@ services:
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_PAYGUARD_AUTHORIZATION_URI: http://localhost:8180/realms/payguard/protocol/openid-connect/auth
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_PAYGUARD_TOKEN_URI: http://keycloak:8180/realms/payguard/protocol/openid-connect/token
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_PAYGUARD_JWK_SET_URI: http://keycloak:8180/realms/payguard/protocol/openid-connect/certs
+      # No discovery here, so logout needs the browser-facing end-session URL to end the Keycloak session too.
+      OIDC_END_SESSION_URI: http://localhost:8180/realms/payguard/protocol/openid-connect/logout
 
   dashboard:
     image: payguard/dashboard-web:local

@@ -1,0 +1,69 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: ledger-service
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: ${LEDGER_DB_URL:jdbc:postgresql://localhost:5432/ledger}
+    username: ${LEDGER_DB_USER:ledger_app}
+    password: ${LEDGER_DB_PASSWORD:ledger_app}
+    hikari:
+      maximum-pool-size: 20
+  flyway:
+    user: ${LEDGER_DB_OWNER:ledger_owner}
+    password: ${LEDGER_DB_OWNER_PASSWORD:ledger_owner}
+    locations: classpath:db/common,classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 500
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      isolation-level: read_committed
+      properties:
+        spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
+        specific.avro.reader: true
+        avro.use.logical.type.converters: true   # uuid / timestamp-micros as UUID / Instant
+        schema.registry.url: ${payguard.schema-registry.url}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      properties:
+        enable.idempotence: true
+        schema.registry.url: ${payguard.schema-registry.url}
+        value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
+        avro.use.logical.type.converters: true
+    listener:
+      ack-mode: batch
+
+payguard:
+  schema-registry:
+    url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
+    auto-register: false
+  ledger:
+    fee-basis-points: 200
+    settlement-delay: P1D
+  internal-auth:
+    public-key-pem: ${GATEWAY_JWT_PUBLIC_KEY_PEM:}
+    protected-paths: /v1/**
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true
+  # Readiness also waits for the outbox schema ids (ADR-0029): no pod takes writes it would fail during a registry outage.
+  endpoint.health.group.readiness.include: readinessState,outboxSchemas

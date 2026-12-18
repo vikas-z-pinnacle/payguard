@@ -145,10 +145,14 @@ function SignOut() {
   const { t } = useTranslation();
   return (
     <Button onClick={async () => {
+      // The gateway ends its session and, when it knows the IdP's end-session endpoint, returns it:
+      // going there ends the Keycloak session too, otherwise the next login is silent (SSO).
+      let next = '/';
       try {
-        await request<void>('/logout', { method: 'POST' });
+        const { data } = await request<{ logout_url?: string } | undefined>('/logout', { method: 'POST' });
+        if (data?.logout_url) next = data.logout_url;
       } finally {
-        window.location.assign('/');
+        window.location.assign(next);
       }
     }}>
       {t('app.signOut')}

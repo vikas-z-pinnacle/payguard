@@ -70,6 +70,8 @@ payguard:
     session-absolute-timeout: 8h
     livemode: ${PAYGUARD_LIVEMODE:true}
     post-login-redirect: /
+    # Browser-facing OIDC end-session URL for RP-initiated logout. Empty = use end_session_endpoint from discovery.
+    oidc-end-session-uri: ${OIDC_END_SESSION_URI:}
     kafka-bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     schema-registry-url: ${SCHEMA_REGISTRY_URL:http://localhost:8081}
     revocation-topic: merchants.merchant.state.v1

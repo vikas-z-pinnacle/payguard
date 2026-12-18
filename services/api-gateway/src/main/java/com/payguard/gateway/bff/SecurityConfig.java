@@ -57,7 +57,8 @@ public class SecurityConfig {
     @Order(2)
     SecurityFilterChain dashboard(HttpSecurity http, ClientRegistrationRepository clients,
                                   @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookies,
-                                  @Value("${payguard.gateway.post-login-redirect:/}") String postLogin) throws Exception {
+                                  @Value("${payguard.gateway.post-login-redirect:/}") String postLogin,
+                                  @Value("${payguard.gateway.oidc-end-session-uri:}") String endSessionUri) throws Exception {
         // PKCE for the confidential client too (Spring applies it only to public clients by default; ADR-0013 §3).
         DefaultOAuth2AuthorizationRequestResolver authorizationRequests =
                 new DefaultOAuth2AuthorizationRequestResolver(clients, "/oauth2/authorization");
@@ -83,7 +84,7 @@ public class SecurityConfig {
                         .accessDeniedHandler((req, res, ex) -> problem(res, req, 403, "csrf_or_access_denied",
                                 "Missing or invalid X-CSRF-Token, or access denied.")))
                 .logout(l -> l.logoutUrl("/logout").deleteCookies("PG_SESSION", "PG_CSRF")
-                        .logoutSuccessHandler((req, res, auth) -> res.setStatus(204)));
+                        .logoutSuccessHandler(new OidcLogoutResponder(clients, endSessionUri)));
         return http.build();
     }
 

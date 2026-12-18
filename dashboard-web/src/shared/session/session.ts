@@ -14,7 +14,9 @@ export function hasRole(me: Me | undefined, ...roles: Role[]): boolean {
 }
 
 export function useMe() {
-  return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/dashboard/v1/me'), staleTime: 5 * 60_000, retry: false });
+  // Default retry policy: a 401 is never retried (the client is already redirecting to login), but a
+  // transient 5xx is, e.g. the gateway's membership lookup timing out right after login (503, retryable).
+  return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/dashboard/v1/me'), staleTime: 5 * 60_000 });
 }
 
 /**

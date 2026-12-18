@@ -65,7 +65,9 @@ export default function App({ queryClient = createQueryClient() }: { queryClient
 /** Layout: waits for the session (a 401 redirects to login in the API client), then shows nav + page. */
 export function Shell() {
   const me = useMe();
-  if (me.isPending) return <div className="p-6"><Spinner /></div>;
+  // A 401 has already started the login navigation: keep the spinner rather than flash "Sign in to continue".
+  const redirecting = me.error instanceof ApiError && me.error.status === 401;
+  if (me.isPending || redirecting) return <div className="p-6"><Spinner /></div>;
   if (me.error) return <div className="p-6"><ErrorMessage error={me.error} /></div>;
   return <Layout me={me.data} />;
 }
